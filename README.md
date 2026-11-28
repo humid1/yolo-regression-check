@@ -20,6 +20,21 @@ Open `demo-report.html` in your browser. In the demo, recall for the washer clas
 
 The demo shows bounding boxes on a grid. With your own validation set, add `--images-dir` to embed JPEG, PNG, or WebP images of up to 1 MB each. The CLI and generated report currently display their labels and messages in Chinese.
 
+## Compare directly from YOLO labels
+
+Install the optional YOLO input extra, then pass your Ultralytics `data.yaml` and the two `predictions.json` files generated with `save_json=True`.
+
+```sh
+python -m pip install -e ".[yolo]"
+python -m yolo_regression --yolo-data data.yaml --baseline baseline/predictions.json --candidate candidate/predictions.json --max-new-misses 0 --output reports/yolo.html --json-output reports/yolo.json
+```
+
+The reader accepts local detection datasets with normalized YOLO TXT boxes. It uses `val` by default and accepts `--split train` or `--split test`. A split can point to image directories, individual images, or `.txt` lists. The dataset root defaults to the YAML directory. A relative `path` resolves from the YAML directory, and `--dataset-root` overrides it. Split paths resolve from the dataset root, and relative image-list entries resolve from the list file. The split must contain images under that root and at least one detection box. Images without a label file count as background images. [Ultralytics detection dataset format](https://docs.ultralytics.com/datasets/detect)
+
+The importer uses Ultralytics-style image IDs. A numeric filename stem such as `001` becomes `1`, and a name such as `part_A` stays a string. Duplicate IDs are rejected. For ordinary custom datasets, the prediction category IDs must match the dataset's zero-based classes. For evaluation exports that use sparse official COCO category IDs, use `--annotations` with the matching COCO JSON. [Ultralytics prediction export](https://docs.ultralytics.com/reference/models/yolo/detect/val/)
+
+Native input automatically locates preview images under the dataset root. Each embedded image is stored once and shared across the three panels. Run manifests also accept `--yolo-data`, `--split`, and `--dataset-root`. The YOLO annotation fingerprint covers relative filenames, image dimensions, class mappings, and converted annotation boxes. In JSON, `provenance.annotation_format` is `yolo_txt` for native inputs and `coco_json` for COCO input.
+
 ## Compare your own models
 
 Generate predictions for both models on the same labeled validation set. The CLI accepts three COCO-style JSON files.
@@ -51,7 +66,7 @@ python -m yolo_regression.manifest --annotations demo/annotations.json --predict
 python -m yolo_regression --annotations demo/annotations.json --baseline demo/baseline.json --candidate demo/candidate-equal-recall.json --baseline-manifest baseline-manifest.json --candidate-manifest candidate-manifest.json --output reports/verified.html --json-output reports/verified.json
 ```
 
-When both manifests are supplied, mismatched coverage, category mappings, or file hashes cause exit code `2` before evaluation. Both annotation digests must match the exact annotation file used for the comparison. Reports always include the SHA-256 hashes of the three inputs. Use `--baseline-revision` and `--candidate-revision` to include source revisions directly, or set them when generating the manifests.
+When both manifests are supplied, mismatched coverage, category mappings, or input fingerprints cause exit code `2` before evaluation. For COCO, both annotation digests must match the exact annotation file. For YOLO, both manifests must match the dataset and split used for comparison. Reports include annotation and prediction SHA-256 fingerprints. Use `--baseline-revision` and `--candidate-revision` to include source revisions directly, or set them when generating the manifests.
 
 ## CI checks
 
@@ -105,6 +120,8 @@ Ask the client to compare `demo/baseline.json` and `demo/candidate.json` using `
 
 The MCP tool also accepts `max_new_misses`, `max_new_false_positives`, and `gate_class_ids`. The result includes the failing rule and actual value in `gate_failures` for each threshold exceeded. Pass both `baseline_manifest` and `candidate_manifest` to verify coverage. Use `min_localization_drop` to set the localization reporting threshold.
 
+To use native YOLO input through MCP, install both extras with `python -m pip install -e ".[mcp,yolo]"`. Pass `yolo_data` in place of `annotations` and optionally set `split` or `dataset_root`. Keep the YAML, image lists, images, and labels within the configured MCP workspace.
+
 ### Use the Skill
 
 The repository includes a [Claude Code Skill](.claude/skills/yolo-regression-check/SKILL.md) and a [Codex Skill](.agents/skills/yolo-regression-check/SKILL.md). Start the client in this checkout or copy the corresponding `yolo-regression-check` skill folder into the same skill location in your own project. Invoke `/yolo-regression-check` in Claude Code or `$yolo-regression-check` in Codex. The Skill uses the MCP tool when available and can run the CLI directly otherwise. [Claude Code Skills](https://code.claude.com/docs/en/skills) · [Codex Skills](https://developers.openai.com/codex/skills)
@@ -115,7 +132,7 @@ The repository includes a [Claude Code Skill](.claude/skills/yolo-regression-che
 python -m unittest discover -s tests -v
 ```
 
-Install the optional MCP extra to include the stdio integration test.
+Install the optional MCP and YOLO extras to include all stdio and native-input integration tests.
 
 ## License
 

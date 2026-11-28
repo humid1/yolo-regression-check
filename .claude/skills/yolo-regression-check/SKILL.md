@@ -1,15 +1,15 @@
 ---
 name: yolo-regression-check
-description: Compare baseline and candidate YOLO detection predictions on the same labeled validation set, diagnose new misses and false positives, and check per-class release limits. Use when reviewing a YOLO version or investigating a detection regression from exported COCO-style JSON.
+description: Compare baseline and candidate YOLO detection predictions on the same labeled validation set, diagnose new misses and false positives, and check per-class release limits. Use when reviewing a YOLO version or investigating a detection regression with Ultralytics or COCO annotations.
 ---
 
 # YOLO Regression Check
 
-- Identify the annotation JSON, baseline prediction JSON, and candidate prediction JSON. Keep the baseline and candidate order as requested. The three files must refer to the same validation set and share image and category IDs and their JSON types. Use the bundled demo only when the user asks for a demo.
-- Call the MCP tool `compare_yolo_predictions` when available. Pass the three paths as `annotations`, `baseline`, and `candidate`. Paths are relative to the configured workspace or absolute paths inside it. Pass `images_dir` when sample images are available. Let the server generate a new report path unless the user provides an unused `.html` path.
+- Identify the annotations, baseline prediction JSON, and candidate prediction JSON. Accept COCO annotation JSON or an Ultralytics `data.yaml` with YOLO detection labels. Preserve baseline and candidate order and use the same split, image IDs, and category IDs for both runs. Use the bundled demo when the user asks for it.
+- Call `compare_yolo_predictions` when available. Pass `annotations` for COCO or `yolo_data` for Ultralytics, together with `baseline` and `candidate`. Native YOLO uses `val` unless the caller specifies `split`. Paths are relative to the configured workspace or absolute paths inside it. Native YOLO uses its dataset root for previews by default. Use `images_dir` for a separate image directory, and let the tool generate a report path unless the user specifies an unused path.
 - Pass both run manifests when available. They must come from evaluator-reported coverage, including images with zero detections. Use `baseline_manifest` and `candidate_manifest` in MCP, or `--baseline-manifest` and `--candidate-manifest` in the CLI. If verification fails, report the input mismatch.
 - Use the user's confidence and IoU thresholds when specified. The defaults are 0.3 confidence and 0.5 IoU. Configure only the limits requested. Use percentage points for `max_recall_drop_pp` and counts for `max_new_misses` and `max_new_false_positives`. Pass annotation category IDs in `gate_class_ids` when the checks are scoped to particular classes.
-- When MCP is unavailable, run the installed CLI or run it from this repository. Choose a fresh report path. Use `--max-recall-drop-pp`, `--max-new-misses`, and `--max-new-false-positives` for the corresponding limits. Repeat `--gate-class` for each selected category ID and use `--json-output` when a machine-readable report is requested.
+- When MCP is unavailable, run the installed CLI or run it from this repository. Use `--yolo-data data.yaml` for native labels or `--annotations annotations.json` for COCO and choose a fresh report path. Use `--max-recall-drop-pp`, `--max-new-misses`, and `--max-new-false-positives` for the corresponding limits. Repeat `--gate-class` for each selected category ID and use `--json-output` when a machine-readable report is requested.
 
 ```sh
 python -m yolo_regression --annotations annotations.json --baseline baseline.json --candidate candidate.json --output yolo-regression-report.html

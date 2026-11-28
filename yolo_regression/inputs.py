@@ -1,5 +1,6 @@
 import json
 import math
+from argparse import ArgumentParser, Namespace
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
@@ -39,6 +40,48 @@ class Dataset:
     images: dict[Id, Image]
     categories: dict[int, str]
     labels: list[Label]
+
+
+@dataclass(frozen=True)
+class YoloInput:
+    yaml: Path
+    split: str = "val"
+    dataset_root: Path | None = None
+    workspace: Path | None = None
+
+
+@dataclass(frozen=True)
+class AnnotationInput:
+    dataset: Dataset
+    sha256: str
+    format: str
+    images_dir: Path | None
+    paths: set[Path]
+
+
+def add_annotation_args(parser: ArgumentParser):
+    input_type = parser.add_mutually_exclusive_group(required=True)
+    input_type.add_argument("--annotations", type=Path, help="COCO 标注 JSON")
+    input_type.add_argument("--yolo-data", type=Path, help="Ultralytics 目标检测 data.yaml")
+    parser.add_argument("--split", choices=("train", "val", "test"), help="YOLO 数据集的划分（默认 val）")
+    parser.add_argument("--dataset-root", type=Path, help="覆盖 data.yaml 中声明的数据集根目录")
+
+
+def annotation_arg(args: Namespace) -> Path | YoloInput:
+    if args.yolo_data is not None:
+        return YoloInput(args.yolo_data, args.split or "val", args.dataset_root)
+    if args.split is not None or args.dataset_root is not None:
+        raise ValueError("--split 和 --dataset-root 需要配合 --yolo-data")
+    return args.annotations
+
+
+def load_annotations(source: Path | YoloInput) -> AnnotationInput:
+    if isinstance(source, YoloInput):
+        from .yolo import load_yolo_annotations
+
+        return load_yolo_annotations(source)
+    document = read_json_document(source)
+    return AnnotationInput(load_dataset(document), document.sha256, "coco_json", None, {source.resolve()})
 
 
 @dataclass(frozen=True)

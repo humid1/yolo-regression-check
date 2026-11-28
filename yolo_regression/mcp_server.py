@@ -3,6 +3,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from .gates import GatePolicy
+from .inputs import YoloInput
 from .manifest import Sources
 from .summary import ComparisonSummary, build_summary
 from .workflow import ComparisonOptions, run_comparison
@@ -39,9 +40,9 @@ def create_server(workspace: Path):
         idempotentHint=False, openWorldHint=False,
     ))
     def compare_yolo_predictions(
-        annotations: str,
         baseline: str,
         candidate: str,
+        annotations: str | None = None,
         output_html: str | None = None,
         images_dir: str | None = None,
         confidence: float = ComparisonOptions.confidence,
@@ -56,10 +57,16 @@ def create_server(workspace: Path):
         candidate_manifest: str | None = None,
         baseline_revision: str | None = None,
         candidate_revision: str | None = None,
+        yolo_data: str | None = None,
+        split: str | None = None,
+        dataset_root: str | None = None,
     ) -> ComparisonSummary:
-        """Compare two COCO prediction JSON arrays on the same COCO annotation JSON.
+        """Compare two prediction JSON arrays on the same set of detection annotations.
 
         Provide paths relative to the configured workspace or absolute paths inside it.
+        Provide either annotations (COCO JSON) or yolo_data (Ultralytics dataset YAML).
+        YOLO labels need the optional yolo extra. split defaults to val. Use dataset_root
+        to override the YAML's dataset root. All YOLO input files must stay in the workspace.
         Use images_dir to embed sample images. Set confidence (0–1), iou (>0 to 1),
         and top (maximum report previews) as needed. Limits apply per class. Use
         percentage points for max_recall_drop_pp and counts for max_new_misses and
@@ -71,7 +78,18 @@ def create_server(workspace: Path):
         up to ten classes and five sample previews. Read the HTML report for the
         full comparison.
         """
-        annotation_file = _json_file(workspace, annotations, "annotations")
+        if (annotations is None) == (yolo_data is None):
+            raise ValueError("Provide exactly one of annotations or yolo_data")
+        if yolo_data is not None:
+            config = _workspace_path(workspace, yolo_data, "yolo_data")
+            if config.suffix.lower() not in (".yaml", ".yml") or not config.is_file():
+                raise ValueError("yolo_data must point to an existing .yaml or .yml file")
+            root = _workspace_path(workspace, dataset_root, "dataset_root") if dataset_root is not None else None
+            annotation_file = YoloInput(config, split if split is not None else "val", root, workspace)
+        else:
+            if split is not None or dataset_root is not None:
+                raise ValueError("split and dataset_root require yolo_data")
+            annotation_file = _json_file(workspace, annotations, "annotations")
         baseline_file = _json_file(workspace, baseline, "baseline")
         candidate_file = _json_file(workspace, candidate, "candidate")
         if output_html is None:

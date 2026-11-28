@@ -3,8 +3,8 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from .inputs import Dataset, Id, _image_id, _integer, _nonempty_string, _rows, load_dataset, load_predictions
-from .inputs import read_json_document
+from .inputs import Dataset, Id, _image_id, _integer, _nonempty_string, _rows
+from .inputs import add_annotation_args, annotation_arg, load_annotations, load_predictions, read_json_document
 
 
 @dataclass(frozen=True)
@@ -34,6 +34,7 @@ class Provenance:
     baseline: RunSource
     candidate: RunSource
     coverage_verified: bool
+    annotation_format: str = "coco_json"
 
 
 def _read_coverage(raw, context) -> tuple[list[Id], dict[int, str]]:
@@ -69,12 +70,14 @@ def _check_coverage(dataset: Dataset, image_ids: list[Id], categories: dict[int,
 
 
 def _verify_run(dataset: Dataset, manifest: Path, annotations_sha256: str,
-                predictions_sha256: str, revision: str | None) -> RunSource:
+                predictions_sha256: str, revision: str | None, annotation_format: str) -> RunSource:
     raw = read_json_document(manifest).value
     if not isinstance(raw, dict) or type(raw.get("schema_version")) is not int or raw["schema_version"] != 1:
         raise ValueError(f"{manifest} 需要 schema_version 为 1")
     if raw.get("annotations_sha256") != annotations_sha256:
         raise ValueError(f"{manifest} 标注 SHA-256 不匹配")
+    if raw.get("annotation_format", "coco_json") != annotation_format:
+        raise ValueError(f"{manifest} 的标注格式不匹配")
     if raw.get("predictions_sha256") != predictions_sha256:
         raise ValueError(f"{manifest} 预测 SHA-256 不匹配")
     image_ids, categories = _read_coverage(raw, manifest)
@@ -88,38 +91,39 @@ def _verify_run(dataset: Dataset, manifest: Path, annotations_sha256: str,
 
 
 def verify_sources(dataset: Dataset, annotations_sha256: str, baseline_sha256: str,
-                   candidate_sha256: str, sources: Sources) -> Provenance:
+                   candidate_sha256: str, sources: Sources, *, annotation_format: str = "coco_json") -> Provenance:
     if sources.baseline_manifest is not None and sources.candidate_manifest is not None:
         baseline = _verify_run(dataset, sources.baseline_manifest, annotations_sha256,
-                               baseline_sha256, sources.baseline_revision)
+                               baseline_sha256, sources.baseline_revision, annotation_format)
         candidate = _verify_run(dataset, sources.candidate_manifest, annotations_sha256,
-                                candidate_sha256, sources.candidate_revision)
-        return Provenance(annotations_sha256, baseline, candidate, coverage_verified=True)
+                                candidate_sha256, sources.candidate_revision, annotation_format)
+        return Provenance(annotations_sha256, baseline, candidate, True, annotation_format)
 
     return Provenance(annotations_sha256, RunSource(baseline_sha256, sources.baseline_revision),
-                      RunSource(candidate_sha256, sources.candidate_revision), coverage_verified=False)
+                      RunSource(candidate_sha256, sources.candidate_revision), False, annotation_format)
 
 
 def main(argv: list[str] | None = None):
     parser = argparse.ArgumentParser(description="Create a run manifest from evaluator-reported coverage")
-    parser.add_argument("--annotations", required=True, type=Path)
+    add_annotation_args(parser)
     parser.add_argument("--predictions", required=True, type=Path)
     parser.add_argument("--coverage", required=True, type=Path, help="JSON with the processed image_ids and categories")
     parser.add_argument("--revision", help="Optional model, commit, or evaluation job identifier")
     args = parser.parse_args(argv)
     try:
-        annotations = read_json_document(args.annotations)
+        annotations = load_annotations(annotation_arg(args))
         predictions = read_json_document(args.predictions)
-        dataset = load_dataset(annotations)
+        dataset = annotations.dataset
         load_predictions(predictions, dataset)
         image_ids, categories = _read_coverage(read_json_document(args.coverage).value, args.coverage)
         _check_coverage(dataset, image_ids, categories, args.coverage)
         if args.revision is not None:
             _nonempty_string(args.revision, "revision")
-    except ValueError as error:
+    except (ValueError, OSError, RuntimeError) as error:
         parser.error(str(error))
     print(json.dumps({
         "schema_version": 1,
+        "annotation_format": annotations.format,
         "annotations_sha256": annotations.sha256,
         "predictions_sha256": predictions.sha256,
         "image_ids": image_ids,

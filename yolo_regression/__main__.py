@@ -3,13 +3,14 @@ import sys
 from pathlib import Path
 
 from .gates import GatePolicy
+from .inputs import add_annotation_args, annotation_arg
 from .manifest import Sources
 from .workflow import ComparisonOptions, run_comparison
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="比较同一验证集上的两份目标检测预测并生成 HTML 报告")
-    parser.add_argument("--annotations", required=True, type=Path, help="COCO 风格的标注 JSON")
+    add_annotation_args(parser)
     parser.add_argument("--baseline", required=True, type=Path, help="基准模型预测 JSON")
     parser.add_argument("--candidate", required=True, type=Path, help="候选模型预测 JSON")
     parser.add_argument("--output", type=Path, default=Path("report.html"), help="报告输出路径（默认 report.html）")
@@ -32,6 +33,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
+        annotations = annotation_arg(args)
         gate = GatePolicy(args.max_recall_drop_pp, args.max_new_misses,
                           args.max_new_false_positives, tuple(args.gate_class))
         options = ComparisonOptions(confidence=args.confidence, iou=args.iou, top=args.top,
@@ -43,7 +45,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(str(error))
 
     try:
-        result = run_comparison(args.annotations, args.baseline, args.candidate, args.output,
+        result = run_comparison(annotations, args.baseline, args.candidate, args.output,
                                 options=options, images_dir=args.images_dir, json_output=args.json_output,
                                 sources=sources)
     except (ValueError, OSError, RuntimeError) as error:

@@ -6,7 +6,7 @@ from tempfile import NamedTemporaryFile
 from .diagnostics import Diagnosis, diagnose
 from .evaluation import DEFAULT_LOCALIZATION_DROP, Comparison, compare
 from .gates import GatePolicy, GateResult, evaluate_gate
-from .inputs import load_dataset, load_predictions, read_json_document
+from .inputs import YoloInput, load_annotations, load_predictions, read_json_document
 from .manifest import Provenance, Sources, verify_sources
 from .report import render_report
 from .summary import build_summary
@@ -60,12 +60,13 @@ def _write_text(path: Path, content: str, overwrite: bool):
             temporary.unlink(missing_ok=True)
 
 
-def run_comparison(annotations: Path, baseline: Path, candidate: Path, output: Path, *,
+def run_comparison(annotations: Path | YoloInput, baseline: Path, candidate: Path, output: Path, *,
                    options: ComparisonOptions, images_dir: Path | None = None,
                    json_output: Path | None = None, overwrite: bool = True,
                    sources: Sources = Sources()) -> ComparisonRun:
     output = output.resolve()
-    input_paths = {annotations.resolve(), baseline.resolve(), candidate.resolve()}
+    annotation = load_annotations(annotations)
+    input_paths = annotation.paths | {baseline.resolve(), candidate.resolve()}
     input_paths.update(path.resolve() for path in (sources.baseline_manifest, sources.candidate_manifest)
                        if path is not None)
     if output in input_paths:
@@ -74,19 +75,21 @@ def run_comparison(annotations: Path, baseline: Path, candidate: Path, output: P
         json_output = json_output.resolve()
         if json_output in input_paths or json_output == output:
             raise ValueError("JSON 输出路径与输入文件或 HTML 报告相同")
+    if images_dir is None:
+        images_dir = annotation.images_dir
     if images_dir is not None:
         images_dir = images_dir.resolve()
         if not images_dir.is_dir():
             raise ValueError(f"{images_dir} 应为样本图片目录")
 
-    document = read_json_document(annotations)
-    dataset, annotations_sha256 = load_dataset(document), document.sha256
+    dataset = annotation.dataset
     document = read_json_document(baseline)
     baseline_predictions, baseline_sha256 = load_predictions(document, dataset), document.sha256
     document = read_json_document(candidate)
     candidate_predictions, candidate_sha256 = load_predictions(document, dataset), document.sha256
     del document
-    provenance = verify_sources(dataset, annotations_sha256, baseline_sha256, candidate_sha256, sources)
+    provenance = verify_sources(dataset, annotation.sha256, baseline_sha256, candidate_sha256, sources,
+                                annotation_format=annotation.format)
     comparison = compare(dataset, baseline_predictions, candidate_predictions, options.confidence, options.iou,
                          options.min_localization_drop)
     gate = evaluate_gate(comparison, options.gate)

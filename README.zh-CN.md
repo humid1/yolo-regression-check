@@ -20,6 +20,21 @@ python -m yolo_regression --annotations demo/annotations.json --baseline demo/ba
 
 示例用网格显示框的位置。使用自己的验证集时，可以加上 `--images-dir` 将 JPEG、PNG 或 WebP 图片嵌入报告，每张图最多 1 MB。命令行提示和报告界面目前使用简体中文。
 
+## 直接使用 YOLO 标注对比
+
+安装可选的 YOLO 输入依赖，然后传入 Ultralytics 的 `data.yaml` 和用 `save_json=True` 导出的两份 `predictions.json`。
+
+```sh
+python -m pip install -e ".[yolo]"
+python -m yolo_regression --yolo-data data.yaml --baseline baseline/predictions.json --candidate candidate/predictions.json --max-new-misses 0 --output reports/yolo.html --json-output reports/yolo.json
+```
+
+支持本地目标检测数据集中的归一化 YOLO TXT 框。默认读取 `val`，也可以指定 `--split train` 或 `--split test`。划分可以指向图片目录、单张图片或 `.txt` 图片清单。数据集根目录默认是 YAML 所在目录，相对 `path` 以 YAML 所在目录为准，也可用 `--dataset-root` 覆盖。划分路径以数据集根目录为准，清单里的相对路径以清单所在目录为准。划分中的图片须位于数据集根目录下，且整个划分至少包含一个检测框。缺少标签文件的图片按背景图处理。 [Ultralytics 检测数据集格式](https://docs.ultralytics.com/datasets/detect)
+
+图片 ID 遵循 Ultralytics 的导出规则。纯数字文件名如 `001` 转为整数 `1`，`part_A` 仍是字符串。重复 ID 会报错。普通自定义数据集的预测类别 ID 需要与数据集的零基类别一致。使用官方稀疏 COCO 类别 ID 的导出时，可搭配对应的 COCO JSON 走 `--annotations`。 [Ultralytics 预测导出](https://docs.ultralytics.com/reference/models/yolo/detect/val/)
+
+原生输入会从数据集根目录自动查找报告用图。每张嵌入图片只保存一份，由三个面板共享。运行清单也支持 `--yolo-data`、`--split` 和 `--dataset-root`。YOLO 标注指纹涵盖相对文件名、图片尺寸、类别映射和转换后的标注框。JSON 中的 `provenance.annotation_format` 用 `yolo_txt` 和 `coco_json` 分别标识两种来源。
+
 ## 对比自己的模型
 
 先在同一份带标注的验证集上导出两个模型的预测。工具接收三份 COCO 风格的 JSON 文件。
@@ -51,7 +66,7 @@ python -m yolo_regression.manifest --annotations demo/annotations.json --predict
 python -m yolo_regression --annotations demo/annotations.json --baseline demo/baseline.json --candidate demo/candidate-equal-recall.json --baseline-manifest baseline-manifest.json --candidate-manifest candidate-manifest.json --output reports/verified.html --json-output reports/verified.json
 ```
 
-提供两份运行清单后，如果图片覆盖、类别映射或文件哈希对不上，程序在比较前返回退出码 `2`。两份清单应对应本次比较使用的同一份标注文件，哈希按原始字节计算。报告会记录三个输入文件的 SHA-256。可直接传入 `--baseline-revision` 和 `--candidate-revision`，也可在生成清单时记录来源版本。
+提供两份运行清单后，如果图片覆盖、类别映射或输入指纹对不上，程序在比较前返回退出码 `2`。COCO 清单核对标注文件的原始字节，YOLO 清单核对同一数据集和划分的标注指纹。报告会记录标注与预测的 SHA-256。可直接传入 `--baseline-revision` 和 `--candidate-revision`，也可在生成清单时记录来源版本。
 
 ## CI 检查
 
@@ -105,6 +120,8 @@ codex mcp add yolo-regression -- "/absolute/path/to/python" -m yolo_regression.m
 
 MCP 工具也接受 `max_new_misses`、`max_new_false_positives` 和 `gate_class_ids`。如果某类指标超过阈值，可从 `gate_failures` 获取具体规则和实测值。传入 `baseline_manifest` 和 `candidate_manifest` 可核对输入覆盖，通过 `min_localization_drop` 设置定位退步的报告阈值。
 
+要在 MCP 中使用原生 YOLO 输入，可用 `python -m pip install -e ".[mcp,yolo]"` 安装两项依赖。传入 `yolo_data`，并按需设置 `split` 或 `dataset_root`。YAML、图片清单、图片和标签均应位于 MCP 配置的工作目录内。
+
 ### 使用 Skill
 
 仓库自带 [Claude Code Skill](.claude/skills/yolo-regression-check/SKILL.md) 和 [Codex Skill](.agents/skills/yolo-regression-check/SKILL.md)。可以在本仓库中启动客户端，也可以把对应的 `yolo-regression-check` 目录复制到自己项目的同一 Skill 位置。在 Claude Code 中调用 `/yolo-regression-check`，在 Codex 中调用 `$yolo-regression-check`。Skill 优先使用 MCP 工具，也支持直接运行 CLI。 [Claude Code Skills](https://code.claude.com/docs/en/skills) · [Codex Skills](https://developers.openai.com/codex/skills)
@@ -115,7 +132,7 @@ MCP 工具也接受 `max_new_misses`、`max_new_false_positives` 和 `gate_class
 python -m unittest discover -s tests -v
 ```
 
-安装可选的 MCP 依赖后，测试会包含 `stdio` 集成测试。
+安装可选的 MCP 和 YOLO 依赖后，测试会包含所有 `stdio` 和原生输入集成测试。
 
 ## 许可证
 

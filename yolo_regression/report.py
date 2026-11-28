@@ -34,9 +34,13 @@ td { font-variant-numeric: tabular-nums; }
 .panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: .85rem; }
 figure { margin: 0; min-width: 0; }
 figcaption { font-weight: 600; margin: .25rem 0; }
-.plane { position: relative; overflow: hidden; border-radius: 6px; background: #21333e; }
-.plane::before { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(0deg, #ffffff15 0 1px, transparent 1px 20%), repeating-linear-gradient(90deg, #ffffff15 0 1px, transparent 1px 20%); }
-.plane img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.plane {
+  position: relative; overflow: hidden; border-radius: 6px; background-color: #21333e;
+  background-image: var(--sample-image,
+    repeating-linear-gradient(0deg, #ffffff15 0 1px, transparent 1px 20%),
+    repeating-linear-gradient(90deg, #ffffff15 0 1px, transparent 1px 20%));
+  background-size: 100% 100%; background-repeat: no-repeat;
+}
 .box { position: absolute; border: 2px solid currentColor; }
 .label { color: #edf4f3; }
 .missed { color: #f6a4da; border-style: dashed; }
@@ -126,7 +130,7 @@ def _sample(comparison: Comparison, change: ImageChange, images_dir: Path | None
     localized = {item.label.index for item in change.localization}
     file_name = escape(image.file_name)
     source = _image_url(images_dir, image.file_name)
-    background = f'<img alt="" src="{source}">' if source else ""
+    background = f' style="--sample-image:url(\'{source}\')"' if source else ""
     label_boxes = [_box(image, label.box, "missed" if label.index in missed else "label",
                         dataset.categories[label.category_id]) for label in labels]
     panels = [("标注", label_boxes)]
@@ -157,7 +161,7 @@ def _sample(comparison: Comparison, change: ImageChange, images_dir: Path | None
         panels.append((caption, boxes))
     figures = "".join(
         f'<figure><figcaption>{caption}</figcaption><div class="plane" '
-        f'style="aspect-ratio:{image.width} / {image.height}">{background}{"".join(boxes)}</div></figure>'
+        f'style="aspect-ratio:{image.width} / {image.height}">{"".join(boxes)}</div></figure>'
         for caption, boxes in panels
     )
     badge = '<p class="bad">门禁失败证据</p>' if gate_evidence else ""
@@ -167,7 +171,7 @@ def _sample(comparison: Comparison, change: ImageChange, images_dir: Path | None
             (dataset.categories[item.label.category_id], f"{item.baseline_iou:.3f}", f"{item.candidate_iou:.3f}")
             for item in change.localization
         ))
-    return (f'<article class="sample"><h3>{file_name}</h3>{badge}<p class="muted">图片 ID {escape(str(image.id))} · '
+    return (f'<article class="sample"{background}><h3>{file_name}</h3>{badge}<p class="muted">图片 ID {escape(str(image.id))} · '
             f'新增漏检 {len(change.new_misses)} · 新增误检 {change.added_fp} · 消除误检 {len(fp_changes.resolved)}'
             f' · 持续误检 {len(fp_changes.persistent)} · 定位退步 {len(change.localization)}</p>'
             f'<div class="panels">{figures}</div>{localization_rows}</article>')
@@ -203,8 +207,9 @@ def render_report(comparison: Comparison, diagnosis: Diagnosis, images_dir: Path
     resolved_fp = sum(change.resolved_fp for change in comparison.classes)
     localization = sum(change.localization_regressions for change in comparison.classes)
     coverage = "已核对两份运行清单" if provenance.coverage_verified else "未提交运行清单"
+    annotation_label = "验证标注（YOLO TXT）" if provenance.annotation_format == "yolo_txt" else "验证标注（COCO JSON）"
     sources = _table(("输入", "来源版本", "SHA-256"), (
-        ("验证标注", "—", provenance.annotations_sha256),
+        (annotation_label, "—", provenance.annotations_sha256),
         ("基准预测", provenance.baseline.revision or "—", provenance.baseline.predictions_sha256),
         ("候选预测", provenance.candidate.revision or "—", provenance.candidate.predictions_sha256),
     ))
