@@ -25,6 +25,7 @@ class Label:
     category_id: int
     box: Box
     crowd: bool
+    coco_area: object = None
 
 
 @dataclass(frozen=True)
@@ -185,7 +186,8 @@ def load_dataset(path: Path | JsonDocument) -> Dataset:
         crowd = row.get("iscrowd", 0)
         if type(crowd) not in (int, bool) or crowd not in (0, 1):
             raise ValueError(f"{context} iscrowd 应为 0 或 1")
-        dataset.labels.append(Label(index, image_id, category_id, _box(row.get("bbox"), context), bool(crowd)))
+        dataset.labels.append(Label(index, image_id, category_id, _box(row.get("bbox"), context),
+                                    bool(crowd), row.get("area")))
 
     if not images or not categories or not any(not label.crowd for label in dataset.labels):
         raise ValueError(f"{path} 需要至少一张图片、一个类别和一个非 crowd 标注框")

@@ -1,6 +1,7 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
+from .coco_metrics import CocoMetrics
 from .diagnostics import Diagnosis, Finding
 from .evaluation import Comparison
 from .gates import GateFailure, GateResult, GateStatus, Metric, ranked_samples
@@ -71,11 +72,13 @@ class ComparisonSummary:
     sample_previews: list[SampleSummary]
     diagnostic_summary: str
     findings: list[Finding]
+    coco_metrics: CocoMetrics | None
 
 
 def build_summary(comparison: Comparison, diagnosis: Diagnosis, gate: GateResult, report_path: Path,
                   provenance: Provenance, *,
-                  class_limit: int | None = None, sample_limit: int | None = None) -> ComparisonSummary:
+                  class_limit: int | None = None, sample_limit: int | None = None,
+                  coco_metrics: CocoMetrics | None = None) -> ComparisonSummary:
     classes = comparison.classes
     samples = []
     for row, gate_evidence in ranked_samples(comparison, gate)[:sample_limit]:
@@ -118,4 +121,6 @@ def build_summary(comparison: Comparison, diagnosis: Diagnosis, gate: GateResult
         sample_previews=samples,
         diagnostic_summary=diagnosis.message,
         findings=diagnosis.findings,
+        coco_metrics=replace(coco_metrics, classes=coco_metrics.classes[:class_limit])
+        if coco_metrics is not None and class_limit is not None else coco_metrics,
     )

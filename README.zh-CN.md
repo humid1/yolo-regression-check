@@ -99,6 +99,19 @@ python -m yolo_regression --annotations demo/annotations.json --baseline demo/ba
 
 加上 `--ollama-model YOUR_LOCAL_MODEL`，即可让本地 Ollama 模型根据已收集的统计选择下一项检查。请求发往 `127.0.0.1:11434`，只包含汇总结果和预定义的检查名称。Ollama 不可用或响应无效时，工具会使用内置规则完成剩余检查。CI 结果由配置的门禁阈值决定。 [Ollama 结构化输出文档](https://docs.ollama.com/capabilities/structured-outputs)
 
+## 可选的 COCO AP 指标
+
+安装指标依赖后，可对比检测框的 mAP50–95、mAP50、mAP75、小中大目标 AP 和逐类别 AP。COCO JSON 与原生 YOLO 标注都支持。使用原生 YOLO 标注时，可一并安装 `yolo` 和 `metrics`。
+
+```sh
+python -m pip install -e ".[metrics]"
+python -m yolo_regression --annotations demo/annotations.json --baseline demo/baseline.json --candidate demo/candidate.json --coco-metrics --output reports/coco-ap.html --json-output reports/coco-ap.json
+```
+
+评估使用两个导出文件中的全部预测框，按置信度排序，并采用 COCO 默认的 IoU 阈值和 `maxDets=100`。请用相同的推理设置和足够低的导出置信度生成两份预测。`--confidence` 和 `--iou` 用于固定阈值比较及发布门禁。按目标大小统计时，优先使用 COCO 标注的 `area`，否则使用检测框面积。没有可计分标注的类别或尺寸范围，在 HTML 中显示 `—`，在 JSON 中显示 `null`。 [COCO 参考评估器](https://github.com/cocodataset/cocoapi/blob/master/PythonAPI/pycocotools/cocoeval.py) · [Faster COCO Eval](https://github.com/MiXaiLL76/faster_coco_eval)
+
+JSON 的 `coco_metrics` 节点记录评估后端版本和两版 AP。AP 使用 0 到 1 的刻度，`delta_pp` 是候选减去基准的百分点数。
+
 ## 接入 Claude Code、Codex 或其他 MCP 客户端
 
 在本仓库目录下安装可选的 MCP 依赖。需要隔离依赖时，可以先激活 Python 虚拟环境。
@@ -122,6 +135,8 @@ MCP 工具也接受 `max_new_misses`、`max_new_false_positives` 和 `gate_class
 
 要在 MCP 中使用原生 YOLO 输入，可用 `python -m pip install -e ".[mcp,yolo]"` 安装两项依赖。传入 `yolo_data`，并按需设置 `split` 或 `dataset_root`。YAML、图片清单、图片和标签均应位于 MCP 配置的工作目录内。
 
+要在 MCP 中计算 COCO AP，请安装 `.[mcp,metrics]` 并传入 `coco_metrics: true`。摘要按 AP50–95 降幅展示最多 10 个类别，完整的类别表可在 HTML 和 CLI JSON 报告中查看。
+
 ### 使用 Skill
 
 仓库自带 [Claude Code Skill](.claude/skills/yolo-regression-check/SKILL.md) 和 [Codex Skill](.agents/skills/yolo-regression-check/SKILL.md)。可以在本仓库中启动客户端，也可以把对应的 `yolo-regression-check` 目录复制到自己项目的同一 Skill 位置。在 Claude Code 中调用 `/yolo-regression-check`，在 Codex 中调用 `$yolo-regression-check`。Skill 优先使用 MCP 工具，也支持直接运行 CLI。 [Claude Code Skills](https://code.claude.com/docs/en/skills) · [Codex Skills](https://developers.openai.com/codex/skills)
@@ -132,7 +147,7 @@ MCP 工具也接受 `max_new_misses`、`max_new_false_positives` 和 `gate_class
 python -m unittest discover -s tests -v
 ```
 
-安装可选的 MCP 和 YOLO 依赖后，测试会包含所有 `stdio` 和原生输入集成测试。
+安装可选的 `mcp`、`yolo` 和 `metrics` 依赖后，测试会包含 `stdio`、原生输入和 COCO AP 的集成测试。
 
 ## 许可证
 

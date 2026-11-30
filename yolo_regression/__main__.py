@@ -25,6 +25,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--gate-class", type=int, action="append", default=[], help="仅检查指定类别 ID，可重复")
     parser.add_argument("--min-localization-drop", type=float, default=ComparisonOptions.min_localization_drop,
                         help="报告定位退步的最小 IoU 降幅（默认 0.1）")
+    parser.add_argument("--coco-metrics", action="store_true", help="额外计算 COCO mAP 和逐类别 AP")
     parser.add_argument("--baseline-manifest", type=Path, help="基准运行清单 JSON")
     parser.add_argument("--candidate-manifest", type=Path, help="候选运行清单 JSON")
     parser.add_argument("--baseline-revision", help="记录到报告的基准版本")
@@ -38,7 +39,7 @@ def main(argv: list[str] | None = None) -> int:
                           args.max_new_false_positives, tuple(args.gate_class))
         options = ComparisonOptions(confidence=args.confidence, iou=args.iou, top=args.top,
                                     gate=gate, ollama_model=args.ollama_model,
-                                    min_localization_drop=args.min_localization_drop)
+                                    min_localization_drop=args.min_localization_drop, coco_metrics=args.coco_metrics)
         sources = Sources(args.baseline_manifest, args.candidate_manifest,
                           args.baseline_revision, args.candidate_revision)
     except ValueError as error:

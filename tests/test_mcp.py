@@ -46,6 +46,7 @@ class McpIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(summary["new_misses"], 2)
                 self.assertFalse(summary["provenance"]["coverage_verified"])
                 self.assertTrue(summary["sample_previews"][0]["gate_evidence"])
+                self.assertIsNone(summary["coco_metrics"])
                 self.assertEqual(len(summary["findings"]), 2)
 
                 report = Path(summary["report_path"])
@@ -55,6 +56,12 @@ class McpIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 repeated = await session.call_tool(tool_name, {**args, "output_html": str(report)})
                 self.assertTrue(repeated.isError, repeated.content)
                 self.assertEqual(report.read_bytes(), original)
+
+                if find_spec("faster_coco_eval") is not None:
+                    score = await session.call_tool(tool_name, {**args, "coco_metrics": True})
+                    self.assertFalse(score.isError, score.content)
+                    self.assertEqual(score.structuredContent["gate_failures"], summary["gate_failures"])
+                    self.assertGreater(score.structuredContent["coco_metrics"]["map50_95"]["baseline"], 0)
 
                 for arguments in ({**args, "candidate": "../outside.json"},
                                   {**args, "baseline_manifest": "../outside.json"},

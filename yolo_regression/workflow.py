@@ -3,6 +3,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from .coco_metrics import CocoMetrics, evaluate_coco_metrics
 from .diagnostics import Diagnosis, diagnose
 from .evaluation import DEFAULT_LOCALIZATION_DROP, Comparison, compare
 from .gates import GatePolicy, GateResult, evaluate_gate
@@ -20,6 +21,7 @@ class ComparisonOptions:
     gate: GatePolicy = GatePolicy()
     ollama_model: str | None = None
     min_localization_drop: float = DEFAULT_LOCALIZATION_DROP
+    coco_metrics: bool = False
 
     def __post_init__(self):
         if not 0 <= self.confidence <= 1:
@@ -41,6 +43,7 @@ class ComparisonRun:
     gate: GateResult
     report_path: Path
     provenance: Provenance
+    coco_metrics: CocoMetrics | None = None
 
 
 def _write_text(path: Path, content: str, overwrite: bool):
@@ -93,10 +96,11 @@ def run_comparison(annotations: Path | YoloInput, baseline: Path, candidate: Pat
     comparison = compare(dataset, baseline_predictions, candidate_predictions, options.confidence, options.iou,
                          options.min_localization_drop)
     gate = evaluate_gate(comparison, options.gate)
+    metrics = evaluate_coco_metrics(dataset, baseline_predictions, candidate_predictions) if options.coco_metrics else None
     diagnosis = diagnose(comparison, options.ollama_model)
-    html = render_report(comparison, diagnosis, images_dir, options.top, gate, provenance)
+    html = render_report(comparison, diagnosis, images_dir, options.top, gate, provenance, coco_metrics=metrics)
     _write_text(output, html, overwrite)
     if json_output is not None:
-        summary = build_summary(comparison, diagnosis, gate, output, provenance)
+        summary = build_summary(comparison, diagnosis, gate, output, provenance, coco_metrics=metrics)
         _write_text(json_output, json.dumps(asdict(summary), ensure_ascii=False, indent=2) + "\n", overwrite)
-    return ComparisonRun(comparison, diagnosis, gate, output, provenance)
+    return ComparisonRun(comparison, diagnosis, gate, output, provenance, metrics)

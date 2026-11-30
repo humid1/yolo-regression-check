@@ -2,6 +2,7 @@ from base64 import b64encode
 from html import escape
 from pathlib import Path
 
+from .coco_metrics import AveragePrecisionChange, CocoMetrics
 from .diagnostics import Diagnosis
 from .evaluation import ClassChange, Comparison, ImageChange, overlap
 from .gates import GateResult, ranked_samples
@@ -192,8 +193,37 @@ def _gate_section(gate: GateResult) -> str:
     return f'<p class="bad">未通过。以下类别超出配置的门禁阈值。</p>{details}{failures}'
 
 
+def _ap_percent(value: float | None) -> str:
+    return "—" if value is None else f"{value:.2%}"
+
+
+def _ap_delta(change: AveragePrecisionChange) -> str:
+    return "—" if change.delta_pp is None else f"{change.delta_pp:+.2f}"
+
+
+def _coco_section(metrics: CocoMetrics | None) -> str:
+    if metrics is None:
+        return ""
+    aggregate = _table(("指标", "基准", "候选", "变化（百分点）"), (
+        (title, _ap_percent(change.baseline), _ap_percent(change.candidate), _ap_delta(change))
+        for title, change in (("mAP50–95", metrics.map50_95), ("mAP50", metrics.map50), ("mAP75", metrics.map75),
+                              ("小目标 mAP", metrics.map_small), ("中目标 mAP", metrics.map_medium),
+                              ("大目标 mAP", metrics.map_large))
+    ))
+    classes = _table(("类别", "AP50–95", "AP50–95 变化（百分点）", "AP50", "AP75"), (
+        (f"{row.name} ({row.category_id})",
+         f"{_ap_percent(row.ap50_95.baseline)} → {_ap_percent(row.ap50_95.candidate)}", _ap_delta(row.ap50_95),
+         f"{_ap_percent(row.ap50.baseline)} → {_ap_percent(row.ap50.candidate)}",
+         f"{_ap_percent(row.ap75.baseline)} → {_ap_percent(row.ap75.candidate)}") for row in metrics.classes
+    ))
+    backend = escape(f"{metrics.backend} {metrics.backend_version}")
+    return (f'<section><h2>COCO 边界框指标</h2><p class="muted">使用两份完整预测导出，按置信度排序，'
+            f'采用 COCO 默认 IoU 和 maxDets=100 设置。评估后端 {backend}。</p>{aggregate}'
+            f'<h3>逐类别 AP</h3>{classes}</section>')
+
+
 def render_report(comparison: Comparison, diagnosis: Diagnosis, images_dir: Path | None, top: int,
-                  gate: GateResult, provenance: Provenance) -> str:
+                  gate: GateResult, provenance: Provenance, *, coco_metrics: CocoMetrics | None = None) -> str:
     classes = _table(("类别", "标注数", "召回率", "召回变化（百分点）", "精确率", "误检数", "新增误检",
                       "消除误检", "持续误检", "新增漏检", "恢复检出", "定位退步"),
                      (_class_row(change) for change in comparison.classes))
@@ -225,6 +255,7 @@ def render_report(comparison: Comparison, diagnosis: Diagnosis, images_dir: Path
 <section><h2>类别变化</h2>{classes}
 <p class="muted">指标顺序为基准 → 候选。两版误检框在同一图片与类别中按 IoU 一对一匹配。
 两版都检出时，IoU 降幅达到 {comparison.min_localization_drop:g} 的框计为定位退步。</p></section>
+{_coco_section(coco_metrics)}
 <section><h2>漏检诊断</h2><p>{escape(diagnosis.message)}</p>{findings}</section>
 <section><h2>样本复查</h2><p>{sample_summary}</p>
 <div class="legend"><span class="label">标注</span><span class="missed">新增漏检</span>

@@ -1,7 +1,9 @@
 import argparse
+import sys
 from pathlib import Path
 from uuid import uuid4
 
+from .coco_metrics import load_coco_backend
 from .gates import GatePolicy
 from .inputs import YoloInput
 from .manifest import Sources
@@ -60,6 +62,7 @@ def create_server(workspace: Path):
         yolo_data: str | None = None,
         split: str | None = None,
         dataset_root: str | None = None,
+        coco_metrics: bool = False,
     ) -> ComparisonSummary:
         """Compare two prediction JSON arrays on the same set of detection annotations.
 
@@ -73,6 +76,7 @@ def create_server(workspace: Path):
         max_new_false_positives. Use gate_class_ids to check specific classes.
         Provide both run manifests to check processed image IDs, categories and file hashes.
         Revisions are optional provenance labels. min_localization_drop is an absolute IoU difference.
+        Set coco_metrics to compute optional COCO AP from the full prediction exports.
         A failed gate still produces a report. Set output_html to an unused .html
         path or let the tool create a new report in reports/. The summary includes
         up to ten classes and five sample previews. Read the HTML report for the
@@ -108,11 +112,11 @@ def create_server(workspace: Path):
 
         gate = GatePolicy(max_recall_drop_pp, max_new_misses, max_new_false_positives, tuple(gate_class_ids or ()))
         options = ComparisonOptions(confidence=confidence, iou=iou, top=top, gate=gate,
-                                    min_localization_drop=min_localization_drop)
+                                    min_localization_drop=min_localization_drop, coco_metrics=coco_metrics)
         result = run_comparison(annotation_file, baseline_file, candidate_file, output,
                                 options=options, images_dir=images, overwrite=False, sources=sources)
         return build_summary(result.comparison, result.diagnosis, result.gate, result.report_path, result.provenance,
-                             class_limit=10, sample_limit=min(top, 5))
+                             class_limit=10, sample_limit=min(top, 5), coco_metrics=result.coco_metrics)
 
     return server
 
@@ -129,6 +133,9 @@ def main(argv: list[str] | None = None):
         raise
     except (OSError, RuntimeError, ValueError) as error:
         parser.error(str(error))
+    if sys.platform == "win32":
+        # First-load NumPy before the stdio reader starts blocking on stdin on Windows.
+        load_coco_backend()
     server.run(transport="stdio")
 
 

@@ -99,6 +99,19 @@ By default, the CLI investigates the class with the most newly missed objects. I
 
 Add `--ollama-model YOUR_LOCAL_MODEL` to let a model running in Ollama choose the next check based on the aggregate results. Requests go to `127.0.0.1:11434` and include only aggregate findings and predefined check names. If Ollama is unavailable or returns an invalid response, the CLI completes the remaining checks using its built-in rules. The configured CI limits determine the gate outcome. [Ollama structured outputs documentation](https://docs.ollama.com/capabilities/structured-outputs)
 
+## Optional COCO AP metrics
+
+Install the metrics extra to compare bounding-box mAP50–95, mAP50, mAP75, small/medium/large object AP, and per-class AP. This works with COCO and native YOLO annotations. Include `yolo` alongside `metrics` when installing both extras.
+
+```sh
+python -m pip install -e ".[metrics]"
+python -m yolo_regression --annotations demo/annotations.json --baseline demo/baseline.json --candidate demo/candidate.json --coco-metrics --output reports/coco-ap.html --json-output reports/coco-ap.json
+```
+
+The evaluator uses all boxes in each prediction export, ranks them by confidence, and applies the COCO defaults for IoU thresholds and `maxDets=100`. Export both runs with the same inference settings and a suitably low export confidence. `--confidence` and `--iou` control the fixed-threshold comparison and release gates. For object-size metrics, the evaluator uses COCO annotation `area` when present and bounding-box area otherwise. Classes and size ranges with no scorable ground truth display `—` in HTML and `null` in JSON. [COCO reference evaluator](https://github.com/cocodataset/cocoapi/blob/master/PythonAPI/pycocotools/cocoeval.py) · [Faster COCO Eval](https://github.com/MiXaiLL76/faster_coco_eval)
+
+The JSON `coco_metrics` section records the backend version and baseline and candidate AP on a 0–1 scale. `delta_pp` is candidate minus baseline in percentage points.
+
 ## Use with Claude Code, Codex, or another MCP client
 
 Install the optional MCP extra from this repository. Use a virtual environment if you want to keep the dependencies isolated.
@@ -122,6 +135,8 @@ The MCP tool also accepts `max_new_misses`, `max_new_false_positives`, and `gate
 
 To use native YOLO input through MCP, install both extras with `python -m pip install -e ".[mcp,yolo]"`. Pass `yolo_data` in place of `annotations` and optionally set `split` or `dataset_root`. Keep the YAML, image lists, images, and labels within the configured MCP workspace.
 
+For COCO AP through MCP, install `.[mcp,metrics]` and pass `coco_metrics: true`. The summary includes up to ten classes, ordered by AP50–95 drop. The complete class table is in the HTML and CLI JSON reports.
+
 ### Use the Skill
 
 The repository includes a [Claude Code Skill](.claude/skills/yolo-regression-check/SKILL.md) and a [Codex Skill](.agents/skills/yolo-regression-check/SKILL.md). Start the client in this checkout or copy the corresponding `yolo-regression-check` skill folder into the same skill location in your own project. Invoke `/yolo-regression-check` in Claude Code or `$yolo-regression-check` in Codex. The Skill uses the MCP tool when available and can run the CLI directly otherwise. [Claude Code Skills](https://code.claude.com/docs/en/skills) · [Codex Skills](https://developers.openai.com/codex/skills)
@@ -132,7 +147,7 @@ The repository includes a [Claude Code Skill](.claude/skills/yolo-regression-che
 python -m unittest discover -s tests -v
 ```
 
-Install the optional MCP and YOLO extras to include all stdio and native-input integration tests.
+Install the optional `mcp`, `yolo`, and `metrics` extras to include the stdio, native-input, and COCO AP integration tests.
 
 ## License
 
