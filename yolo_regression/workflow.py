@@ -10,6 +10,7 @@ from .gates import GatePolicy, GateResult, evaluate_gate
 from .inputs import YoloInput, load_annotations, load_predictions, read_json_document
 from .manifest import Provenance, Sources, verify_sources
 from .report import render_report
+from .slices import SliceReport, evaluate_slices
 from .summary import build_summary
 
 
@@ -44,6 +45,7 @@ class ComparisonRun:
     report_path: Path
     provenance: Provenance
     coco_metrics: CocoMetrics | None = None
+    slice_metrics: SliceReport | None = None
 
 
 def _write_text(path: Path, content: str, overwrite: bool):
@@ -66,11 +68,11 @@ def _write_text(path: Path, content: str, overwrite: bool):
 def run_comparison(annotations: Path | YoloInput, baseline: Path, candidate: Path, output: Path, *,
                    options: ComparisonOptions, images_dir: Path | None = None,
                    json_output: Path | None = None, overwrite: bool = True,
-                   sources: Sources = Sources()) -> ComparisonRun:
+                   sources: Sources = Sources(), slices_file: Path | None = None) -> ComparisonRun:
     output = output.resolve()
     annotation = load_annotations(annotations)
     input_paths = annotation.paths | {baseline.resolve(), candidate.resolve()}
-    input_paths.update(path.resolve() for path in (sources.baseline_manifest, sources.candidate_manifest)
+    input_paths.update(path.resolve() for path in (sources.baseline_manifest, sources.candidate_manifest, slices_file)
                        if path is not None)
     if output in input_paths:
         raise ValueError("报告输出路径与输入文件相同")
@@ -96,11 +98,13 @@ def run_comparison(annotations: Path | YoloInput, baseline: Path, candidate: Pat
     comparison = compare(dataset, baseline_predictions, candidate_predictions, options.confidence, options.iou,
                          options.min_localization_drop)
     gate = evaluate_gate(comparison, options.gate)
+    slices = evaluate_slices(slices_file, comparison) if slices_file is not None else None
     metrics = evaluate_coco_metrics(dataset, baseline_predictions, candidate_predictions) if options.coco_metrics else None
     diagnosis = diagnose(comparison, options.ollama_model)
-    html = render_report(comparison, diagnosis, images_dir, options.top, gate, provenance, coco_metrics=metrics)
+    html = render_report(comparison, diagnosis, images_dir, options.top, gate, provenance,
+                         coco_metrics=metrics, slice_metrics=slices)
     _write_text(output, html, overwrite)
     if json_output is not None:
-        summary = build_summary(comparison, diagnosis, gate, output, provenance, coco_metrics=metrics)
+        summary = build_summary(comparison, diagnosis, gate, output, provenance, coco_metrics=metrics, slice_metrics=slices)
         _write_text(json_output, json.dumps(asdict(summary), ensure_ascii=False, indent=2) + "\n", overwrite)
-    return ComparisonRun(comparison, diagnosis, gate, output, provenance, metrics)
+    return ComparisonRun(comparison, diagnosis, gate, output, provenance, metrics, slices)

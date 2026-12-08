@@ -7,6 +7,7 @@ from .evaluation import Comparison
 from .gates import GateFailure, GateResult, GateStatus, Metric, ranked_samples
 from .inputs import Box, Id
 from .manifest import Provenance
+from .slices import SliceReport
 
 
 @dataclass(frozen=True)
@@ -73,12 +74,14 @@ class ComparisonSummary:
     diagnostic_summary: str
     findings: list[Finding]
     coco_metrics: CocoMetrics | None
+    slice_metrics: SliceReport | None = None
 
 
 def build_summary(comparison: Comparison, diagnosis: Diagnosis, gate: GateResult, report_path: Path,
                   provenance: Provenance, *,
                   class_limit: int | None = None, sample_limit: int | None = None,
-                  coco_metrics: CocoMetrics | None = None) -> ComparisonSummary:
+                  coco_metrics: CocoMetrics | None = None, slice_metrics: SliceReport | None = None,
+                  slice_limit: int | None = None) -> ComparisonSummary:
     classes = comparison.classes
     samples = []
     for row, gate_evidence in ranked_samples(comparison, gate)[:sample_limit]:
@@ -123,4 +126,6 @@ def build_summary(comparison: Comparison, diagnosis: Diagnosis, gate: GateResult
         findings=diagnosis.findings,
         coco_metrics=replace(coco_metrics, classes=coco_metrics.classes[:class_limit])
         if coco_metrics is not None and class_limit is not None else coco_metrics,
+        slice_metrics=replace(slice_metrics, slices=slice_metrics.slices[:slice_limit])
+        if slice_metrics is not None and slice_limit is not None else slice_metrics,
     )

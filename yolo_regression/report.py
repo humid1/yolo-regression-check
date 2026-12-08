@@ -8,6 +8,7 @@ from .evaluation import ClassChange, Comparison, ImageChange, overlap
 from .gates import GateResult, ranked_samples
 from .inputs import Box, Image
 from .manifest import Provenance
+from .slices import SliceReport
 
 STYLE = """
 :root { color-scheme: light; font: 16px/1.55 system-ui, sans-serif; color: #17242e; background: #f2f5f5; }
@@ -222,8 +223,26 @@ def _coco_section(metrics: CocoMetrics | None) -> str:
             f'<h3>逐类别 AP</h3>{classes}</section>')
 
 
+def _slice_section(metrics: SliceReport | None, comparison: Comparison) -> str:
+    if metrics is None:
+        return ""
+    images = comparison.dataset.images
+    table = _table(("分组", "图片数", "标注数", "基准 → 候选召回率", "变化（百分点）", "新增漏检",
+                    "恢复检出", "新增误检", "定位退步", "复查图片"), (
+        (row.name, row.images, row.ground_truth,
+         f"{_rate(row.baseline_tp, row.ground_truth)} → {_rate(row.candidate_tp, row.ground_truth)}",
+         f"{row.recall_delta_pp:+.2f}" if row.recall_delta_pp is not None else "—",
+         row.new_misses, row.recovered, row.added_false_positives, row.localization_regressions,
+         "、".join(images[i].file_name for i in row.evidence_image_ids) or "—") for row in metrics.slices
+    ))
+    return (f'<section><h2>场景分组</h2><p>共 {metrics.total_slices} 组，覆盖 {metrics.covered_images} / '
+            f'{len(images)} 张验证图片。各组可重叠，按相同置信度和 IoU 阈值独立统计。</p>{table}'
+            f'<p class="muted">分组文件 SHA-256 · {metrics.definition_sha256}</p></section>')
+
+
 def render_report(comparison: Comparison, diagnosis: Diagnosis, images_dir: Path | None, top: int,
-                  gate: GateResult, provenance: Provenance, *, coco_metrics: CocoMetrics | None = None) -> str:
+                  gate: GateResult, provenance: Provenance, *, coco_metrics: CocoMetrics | None = None,
+                  slice_metrics: SliceReport | None = None) -> str:
     classes = _table(("类别", "标注数", "召回率", "召回变化（百分点）", "精确率", "误检数", "新增误检",
                       "消除误检", "持续误检", "新增漏检", "恢复检出", "定位退步"),
                      (_class_row(change) for change in comparison.classes))
@@ -256,6 +275,7 @@ def render_report(comparison: Comparison, diagnosis: Diagnosis, images_dir: Path
 <p class="muted">指标顺序为基准 → 候选。两版误检框在同一图片与类别中按 IoU 一对一匹配。
 两版都检出时，IoU 降幅达到 {comparison.min_localization_drop:g} 的框计为定位退步。</p></section>
 {_coco_section(coco_metrics)}
+{_slice_section(slice_metrics, comparison)}
 <section><h2>漏检诊断</h2><p>{escape(diagnosis.message)}</p>{findings}</section>
 <section><h2>样本复查</h2><p>{sample_summary}</p>
 <div class="legend"><span class="label">标注</span><span class="missed">新增漏检</span>

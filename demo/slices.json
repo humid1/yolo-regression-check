@@ -1,0 +1,5 @@
+[
+  {"name": "lighting/night", "image_ids": [1, 3]},
+  {"name": "lighting/day", "image_ids": [2, 4, 5]},
+  {"name": "camera/A", "image_ids": [1, 2, 5]}
+]

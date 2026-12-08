@@ -64,14 +64,20 @@ class YoloInputTests(unittest.TestCase):
 
         report = self.root / "report.html"
         summary = self.root / "report.json"
+        groups = self.root / "groups.json"
+        write_json(groups, [{"name": "background", "image_ids": ["part_A"]}])
         args = ["--yolo-data", str(self.config), "--baseline", str(self.root / "baseline.json"),
                 "--candidate", str(self.root / "candidate.json"), "--max-new-misses", "0",
-                "--output", str(report), "--json-output", str(summary)]
+                "--output", str(report), "--json-output", str(summary), "--slices-file", str(groups)]
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(main(args), 1)
         data = json.loads(summary.read_text(encoding="utf-8"))
         self.assertEqual(data["provenance"]["annotation_format"], "yolo_txt")
         self.assertEqual((data["validation_images"], data["new_misses"], data["added_false_positives"]), (3, 1, 1))
+        background = data["slice_metrics"]["slices"][0]
+        self.assertEqual((data["slice_metrics"]["covered_images"], background["ground_truth"]), (1, 0))
+        self.assertIsNone(background["recall_delta_pp"])
+        self.assertEqual((background["added_false_positives"], background["evidence_image_ids"]), (1, ["part_A"]))
         html = report.read_text(encoding="utf-8")
         self.assertEqual(html.count("data:image/png;base64,"), 2)
         self.assertEqual(html.count('class="plane"'), 6)

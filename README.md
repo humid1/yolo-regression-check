@@ -112,6 +112,18 @@ The evaluator uses all boxes in each prediction export, ranks them by confidence
 
 The JSON `coco_metrics` section records the backend version and baseline and candidate AP on a 0–1 scale. `delta_pp` is candidate minus baseline in percentage points.
 
+## Compare cameras, lighting, or other image groups
+
+Pass a JSON array of named groups with `--slices-file`. Each entry contains a unique `name` and an `image_ids` array, for example `{"name": "lighting/night", "image_ids": [1, 3]}`. Use the exact image IDs and types from the validation set. An image may belong to multiple groups or to none. [Example group file](demo/slices.json)
+
+```sh
+python -m yolo_regression --annotations demo/annotations.json --baseline demo/baseline.json --candidate demo/candidate-equal-recall.json --slices-file demo/slices.json --output reports/slices.html --json-output reports/slices.json
+```
+
+In this synthetic example, both models detect 5 of 6 objects overall. In the night group, recall falls from 2/2 to 1/2, and image 1 contains the new miss. In daylight, recall rises from 3/4 to 4/4. The report pools non-crowd objects across classes in each group at the selected confidence and IoU. A group with no scorable objects has `null` recall and can still have new false positives.
+
+HTML and JSON include all groups. In MCP, pass `slices_file` to receive up to ten groups with the largest recall drops first. Each row includes up to three example image IDs in JSON or filenames in HTML. `slice_metrics.covered_images` counts distinct images across groups. Release gates and optional COCO AP still cover the full validation set.
+
 ## Use with Claude Code, Codex, or another MCP client
 
 Install the optional MCP extra from this repository. Use a virtual environment if you want to keep the dependencies isolated.

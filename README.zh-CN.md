@@ -112,6 +112,18 @@ python -m yolo_regression --annotations demo/annotations.json --baseline demo/ba
 
 JSON 的 `coco_metrics` 节点记录评估后端版本和两版 AP。AP 使用 0 到 1 的刻度，`delta_pp` 是候选减去基准的百分点数。
 
+## 按相机、光照或其他场景分组比较
+
+通过 `--slices-file` 传入 JSON 数组。每个分组有唯一的 `name` 和一组 `image_ids`，例如 `{"name": "lighting/night", "image_ids": [1, 3]}`。图片 ID 的值和类型须与验证集一致。一张图可以属于多个分组，也可以不分组。[示例分组文件](demo/slices.json)
+
+```sh
+python -m yolo_regression --annotations demo/annotations.json --baseline demo/baseline.json --candidate demo/candidate-equal-recall.json --slices-file demo/slices.json --output reports/slices.html --json-output reports/slices.json
+```
+
+在这个合成示例中，两个模型整体都检出 6 个目标中的 5 个。夜间组从检出 2/2 降到 1/2，图片 1 出现新增漏检。白天组从 3/4 升到 4/4。每组使用指定的置信度和 IoU，汇总所有类别的非 crowd 目标计算召回率。只有背景或 crowd 标注的组，召回率为 `null`，仍可统计新增误检。
+
+HTML 和 JSON 包含全部分组。在 MCP 中传入 `slices_file`，摘要优先展示召回降幅最大的组，最多 10 组。每组最多列出三张退步样本，JSON 提供图片 ID，HTML 提供文件名。`slice_metrics.covered_images` 是跨组去重后的图片数。发布门禁和可选的 COCO AP 仍按整份验证集计算。
+
 ## 接入 Claude Code、Codex 或其他 MCP 客户端
 
 在本仓库目录下安装可选的 MCP 依赖。需要隔离依赖时，可以先激活 Python 虚拟环境。

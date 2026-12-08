@@ -26,6 +26,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--min-localization-drop", type=float, default=ComparisonOptions.min_localization_drop,
                         help="报告定位退步的最小 IoU 降幅（默认 0.1）")
     parser.add_argument("--coco-metrics", action="store_true", help="额外计算 COCO mAP 和逐类别 AP")
+    parser.add_argument("--slices-file", type=Path, help="按场景比较固定阈值指标的图片分组 JSON")
     parser.add_argument("--baseline-manifest", type=Path, help="基准运行清单 JSON")
     parser.add_argument("--candidate-manifest", type=Path, help="候选运行清单 JSON")
     parser.add_argument("--baseline-revision", help="记录到报告的基准版本")
@@ -48,7 +49,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         result = run_comparison(annotations, args.baseline, args.candidate, args.output,
                                 options=options, images_dir=args.images_dir, json_output=args.json_output,
-                                sources=sources)
+                                sources=sources, slices_file=args.slices_file)
     except (ValueError, OSError, RuntimeError) as error:
         print(f"诊断失败 — {error}", file=sys.stderr)
         return 2

@@ -1,3 +1,4 @@
+import json
 import shutil
 import sys
 import tempfile
@@ -47,6 +48,7 @@ class McpIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(summary["provenance"]["coverage_verified"])
                 self.assertTrue(summary["sample_previews"][0]["gate_evidence"])
                 self.assertIsNone(summary["coco_metrics"])
+                self.assertIsNone(summary["slice_metrics"])
                 self.assertEqual(len(summary["findings"]), 2)
 
                 report = Path(summary["report_path"])
@@ -57,6 +59,16 @@ class McpIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(repeated.isError, repeated.content)
                 self.assertEqual(report.read_bytes(), original)
 
+                groups = [{"name": f"scene-{n:02}", "image_ids": [1, 3]} for n in range(12)]
+                (workspace / "groups.json").write_text(json.dumps(groups), encoding="utf-8")
+                sliced = await session.call_tool(tool_name, {**args, "slices_file": "groups.json"})
+                self.assertFalse(sliced.isError, sliced.content)
+                metrics = sliced.structuredContent["slice_metrics"]
+                self.assertEqual((metrics["total_slices"], len(metrics["slices"]), metrics["covered_images"]), (12, 10, 2))
+                self.assertEqual(metrics["slices"][0]["evidence_image_ids"], [3, 1])
+                self.assertEqual(sliced.structuredContent["gate_failures"], summary["gate_failures"])
+                self.assertIn("scene-11", Path(sliced.structuredContent["report_path"]).read_text(encoding="utf-8"))
+
                 if find_spec("faster_coco_eval") is not None:
                     score = await session.call_tool(tool_name, {**args, "coco_metrics": True})
                     self.assertFalse(score.isError, score.content)
@@ -64,6 +76,7 @@ class McpIntegrationTests(unittest.IsolatedAsyncioTestCase):
                     self.assertGreater(score.structuredContent["coco_metrics"]["map50_95"]["baseline"], 0)
 
                 for arguments in ({**args, "candidate": "../outside.json"},
+                                  {**args, "slices_file": "../outside.json"},
                                   {**args, "baseline_manifest": "../outside.json"},
                                   {**args, "output_html": "../outside.html"}):
                     rejected = await session.call_tool(tool_name, arguments)
