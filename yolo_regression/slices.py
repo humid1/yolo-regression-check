@@ -4,7 +4,7 @@ from heapq import nsmallest
 from pathlib import Path
 
 from .evaluation import Comparison
-from .inputs import Id, _image_id, _nonempty_string, _rows, read_json_document
+from .inputs import Dataset, Id, _image_id, _nonempty_string, _rows, read_json_document
 
 
 @dataclass(frozen=True)
@@ -32,8 +32,8 @@ class SliceReport:
     slices: list[SliceMetrics]
 
 
-def _load_groups(path: Path, comparison: Comparison) -> tuple[dict[str, set[Id]], str]:
-    document = read_json_document(path)
+def load_groups(path: Path, dataset: Dataset) -> tuple[dict[str, set[Id]], str]:
+    document = read_json_document(path, unique_keys=True)
     groups = {}
     for row, context in _rows(document.value, str(path)):
         name = _nonempty_string(row.get("name"), f"{context} name")
@@ -45,7 +45,7 @@ def _load_groups(path: Path, comparison: Comparison) -> tuple[dict[str, set[Id]]
         ids = set()
         for value in members:
             image_id = _image_id(value, f"{context} image_ids")
-            if image_id not in comparison.dataset.images:
+            if image_id not in dataset.images:
                 raise ValueError(f"{context} 引用了未知图片 ID {image_id!r}")
             if image_id in ids:
                 raise ValueError(f"{context} 组内图片 ID 重复 {image_id!r}")
@@ -56,8 +56,7 @@ def _load_groups(path: Path, comparison: Comparison) -> tuple[dict[str, set[Id]]
     return groups, document.sha256
 
 
-def evaluate_slices(path: Path, comparison: Comparison) -> SliceReport:
-    groups, digest = _load_groups(path, comparison)
+def evaluate_slices(groups: dict[str, set[Id]], digest: str, comparison: Comparison) -> SliceReport:
     before = comparison.baseline.matches
     after = comparison.candidate.matches
     baseline_tp = Counter(box.image_id for box in before.values())

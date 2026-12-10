@@ -49,6 +49,7 @@ class McpIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(summary["sample_previews"][0]["gate_evidence"])
                 self.assertIsNone(summary["coco_metrics"])
                 self.assertIsNone(summary["slice_metrics"])
+                self.assertIsNone(summary["slice_gate"])
                 self.assertEqual(len(summary["findings"]), 2)
 
                 report = Path(summary["report_path"])
@@ -69,6 +70,19 @@ class McpIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(sliced.structuredContent["gate_failures"], summary["gate_failures"])
                 self.assertIn("scene-11", Path(sliced.structuredContent["report_path"]).read_text(encoding="utf-8"))
 
+                scene = await session.call_tool(tool_name, {
+                    "annotations": "demo/annotations.json", "baseline": "demo/baseline.json",
+                    "candidate": "demo/candidate-equal-recall.json", "slices_file": "demo/slices.json",
+                    "slice_gates_file": "demo/slice-gates.json",
+                })
+                self.assertFalse(scene.isError, scene.content)
+                gated = scene.structuredContent
+                self.assertEqual(gated["gate_status"], "failed")
+                self.assertEqual(gated["gate_failures"], [])
+                self.assertEqual(gated["slice_gate"]["failures"][0]["evidence_image_ids"], [1])
+                self.assertTrue(gated["sample_previews"][0]["gate_evidence"])
+                self.assertTrue(Path(gated["report_path"]).is_file())
+
                 if find_spec("faster_coco_eval") is not None:
                     score = await session.call_tool(tool_name, {**args, "coco_metrics": True})
                     self.assertFalse(score.isError, score.content)
@@ -77,6 +91,7 @@ class McpIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
                 for arguments in ({**args, "candidate": "../outside.json"},
                                   {**args, "slices_file": "../outside.json"},
+                                  {**args, "slice_gates_file": "../outside.json"},
                                   {**args, "baseline_manifest": "../outside.json"},
                                   {**args, "output_html": "../outside.html"}):
                     rejected = await session.call_tool(tool_name, arguments)

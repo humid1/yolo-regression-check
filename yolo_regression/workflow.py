@@ -6,11 +6,11 @@ from tempfile import NamedTemporaryFile
 from .coco_metrics import CocoMetrics, evaluate_coco_metrics
 from .diagnostics import Diagnosis, diagnose
 from .evaluation import DEFAULT_LOCALIZATION_DROP, Comparison, compare
-from .gates import GatePolicy, GateResult, evaluate_gate
+from .gates import GatePolicy, GateResult, evaluate_gate, evaluate_slice_gate
 from .inputs import YoloInput, load_annotations, load_predictions, read_json_document
 from .manifest import Provenance, Sources, verify_sources
 from .report import render_report
-from .slices import SliceReport, evaluate_slices
+from .slices import SliceReport, evaluate_slices, load_groups
 from .summary import build_summary
 
 
@@ -68,11 +68,15 @@ def _write_text(path: Path, content: str, overwrite: bool):
 def run_comparison(annotations: Path | YoloInput, baseline: Path, candidate: Path, output: Path, *,
                    options: ComparisonOptions, images_dir: Path | None = None,
                    json_output: Path | None = None, overwrite: bool = True,
-                   sources: Sources = Sources(), slices_file: Path | None = None) -> ComparisonRun:
+                   sources: Sources = Sources(), slices_file: Path | None = None,
+                   slice_gates_file: Path | None = None) -> ComparisonRun:
+    if slice_gates_file is not None and slices_file is None:
+        raise ValueError("--slice-gates-file 需要同时指定 --slices-file")
     output = output.resolve()
     annotation = load_annotations(annotations)
     input_paths = annotation.paths | {baseline.resolve(), candidate.resolve()}
-    input_paths.update(path.resolve() for path in (sources.baseline_manifest, sources.candidate_manifest, slices_file)
+    input_paths.update(path.resolve() for path in
+                       (sources.baseline_manifest, sources.candidate_manifest, slices_file, slice_gates_file)
                        if path is not None)
     if output in input_paths:
         raise ValueError("报告输出路径与输入文件相同")
@@ -98,7 +102,12 @@ def run_comparison(annotations: Path | YoloInput, baseline: Path, candidate: Pat
     comparison = compare(dataset, baseline_predictions, candidate_predictions, options.confidence, options.iou,
                          options.min_localization_drop)
     gate = evaluate_gate(comparison, options.gate)
-    slices = evaluate_slices(slices_file, comparison) if slices_file is not None else None
+    slices = None
+    if slices_file is not None:
+        groups, digest = load_groups(slices_file, dataset)
+        slices = evaluate_slices(groups, digest, comparison)
+        if slice_gates_file is not None:
+            gate = evaluate_slice_gate(comparison, gate, slice_gates_file, groups, slices)
     metrics = evaluate_coco_metrics(dataset, baseline_predictions, candidate_predictions) if options.coco_metrics else None
     diagnosis = diagnose(comparison, options.ollama_model)
     html = render_report(comparison, diagnosis, images_dir, options.top, gate, provenance,

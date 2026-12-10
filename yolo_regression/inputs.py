@@ -92,10 +92,20 @@ class JsonDocument:
     sha256: str
 
 
-def read_json_document(path: Path) -> JsonDocument:
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"JSON 字段重复 {key!r}")
+        result[key] = value
+    return result
+
+
+def read_json_document(path: Path, *, unique_keys: bool = False) -> JsonDocument:
     try:
         content = path.read_bytes()
-        return JsonDocument(path, json.loads(content.decode("utf-8-sig")), sha256(content).hexdigest())
+        value = json.loads(content.decode("utf-8-sig"), object_pairs_hook=_unique_json_object if unique_keys else None)
+        return JsonDocument(path, value, sha256(content).hexdigest())
     except (ValueError, OSError) as error:
         raise ValueError(f"{path} — {error}") from error
 

@@ -85,12 +85,12 @@ Add `--json-output` to save a machine-readable report alongside the HTML. Schema
 python -m yolo_regression --annotations demo/annotations.json --baseline demo/baseline.json --candidate demo/candidate-equal-recall.json --gate-class 0 --max-new-misses 0 --output reports/yolo-regression.html --json-output reports/yolo-regression.json
 ```
 
-The washer class stays at 75% recall, but one newly missed object causes this command to fail. In a checkout of this project, copy the [GitHub Actions example](examples/github-actions/yolo-regression.yml) to `.github/workflows/yolo-regression.yml` to try the same check. On pull requests, it reads the baseline predictions and annotations from the PR base commit and candidate predictions from the checked-out merge commit. On manual runs it uses the selected revision for both checkouts. It records both revisions, lists the images that contributed to failing rules, and keeps both reports as artifacts when a gate fails. Replace the demo inputs and limits with your own for production use. [GitHub job summaries](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#adding-a-job-summary) · [Workflow artifacts](https://docs.github.com/en/actions/tutorials/store-and-share-data)
+The washer class stays at 75% recall and one newly missed object causes this command to fail. To try class and scene checks in CI, copy the [GitHub Actions example](examples/github-actions/yolo-regression.yml) to `.github/workflows/yolo-regression.yml`. On pull requests, it reads baseline predictions, annotations, and both scene JSON files from the PR base commit. It reads candidate predictions from the checked-out merge commit. On manual runs it uses the selected revision for both checkouts. It records both revisions, lists the rules that failed and affected images, and keeps both reports as artifacts. Replace the demo inputs and limits with your own for production use. [GitHub job summaries](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#adding-a-job-summary) · [Workflow artifacts](https://docs.github.com/en/actions/tutorials/store-and-share-data)
 
 | Exit code | Meaning |
 | --- | --- |
 | `0` | The report was generated and any configured check passed. |
-| `1` | At least one checked class exceeded a configured limit. |
+| `1` | At least one class or scene check exceeded a configured limit. |
 | `2` | An argument, input, or output error occurred. |
 
 ## Optional local Ollama diagnostics
@@ -122,7 +122,19 @@ python -m yolo_regression --annotations demo/annotations.json --baseline demo/ba
 
 In this synthetic example, both models detect 5 of 6 objects overall. In the night group, recall falls from 2/2 to 1/2, and image 1 contains the new miss. In daylight, recall rises from 3/4 to 4/4. The report pools non-crowd objects across classes in each group at the selected confidence and IoU. A group with no scorable objects has `null` recall and can still have new false positives.
 
-HTML and JSON include all groups. In MCP, pass `slices_file` to receive up to ten groups with the largest recall drops first. Each row includes up to three example image IDs in JSON or filenames in HTML. `slice_metrics.covered_images` counts distinct images across groups. Release gates and optional COCO AP still cover the full validation set.
+HTML and JSON include all groups. In MCP, pass `slices_file` to receive up to ten groups with the largest recall drops first. Each row includes up to three example image IDs in JSON or filenames in HTML. `slice_metrics.covered_images` counts distinct images across groups. COCO AP is computed over the full validation set.
+
+### Set release limits for critical scenes
+
+Pass `--slice-gates-file` alongside `--slices-file`. Each policy entry matches a group by `name` and sets one or more of `max_recall_drop_pp`, `max_new_misses`, and `max_new_false_positives`. The recall limit uses percentage points and requires scorable ground truth in the group. Count limits are nonnegative integers. A metric equal to its limit passes. Each scene check pools all categories in that group. [Example policy](demo/slice-gates.json)
+
+```sh
+python -m yolo_regression --annotations demo/annotations.json --baseline demo/baseline.json --candidate demo/candidate-equal-recall.json --gate-class 0 --max-recall-drop-pp 0 --max-new-false-positives 0 --slices-file demo/slices.json --slice-gates-file demo/slice-gates.json --output reports/slice-gate.html --json-output reports/slice-gate.json
+```
+
+Both class checks in this example pass. The night group loses 50 percentage points of recall and has one new miss, so the command exits with code `1` and writes both reports. An unknown group, invalid policy, or recall rule for a group with no scorable annotations is an input error and returns code `2`.
+
+In MCP, pass `slices_file` and `slice_gates_file`. JSON and MCP include the applied limits, policy digest, and failing metrics with up to three contributing image IDs in `slice_gate`. `gate_failures` lists class failures, and `gate_status` reflects all configured checks.
 
 ## Use with Claude Code, Codex, or another MCP client
 

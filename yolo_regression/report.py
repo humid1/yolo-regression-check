@@ -179,19 +179,38 @@ def _sample(comparison: Comparison, change: ImageChange, images_dir: Path | None
             f'<div class="panels">{figures}</div>{localization_rows}</article>')
 
 
-def _gate_section(gate: GateResult) -> str:
-    if not gate.limits:
+def _gate_value(value: int | float) -> str:
+    return str(value) if isinstance(value, int) else f"{value:g}"
+
+
+def _gate_section(gate: GateResult, comparison: Comparison) -> str:
+    if gate.status == "not_configured":
         return ""
-    scope = ", ".join(map(str, gate.category_ids)) if gate.category_ids else "全部类别"
-    limits = " · ".join(f"{GATE_NAMES[metric]} ≤ {limit}" for metric, limit in gate.limits.items())
-    details = f'<p class="muted">检查范围 {scope} · {escape(limits)}</p>'
-    if not gate.failures:
-        return f"<p>通过。所有配置的门禁均通过。</p>{details}"
-    failures = _table(("类别", "指标", "实测", "阈值"), (
-        (f"{failure.category_name} ({failure.category_id})", GATE_NAMES[failure.metric],
-         format(failure.actual, ".6g"), format(failure.limit, ".6g")) for failure in gate.failures
-    ))
-    return f'<p class="bad">未通过。以下类别超出配置的门禁阈值。</p>{details}{failures}'
+    sections = ['<p class="bad">发布门禁未通过。</p>' if gate.status == "failed" else "<p>发布门禁通过。</p>"]
+    if gate.limits:
+        scope = ", ".join(map(str, gate.category_ids)) if gate.category_ids else "全部类别"
+        limits = " · ".join(f"{GATE_NAMES[metric]} ≤ {_gate_value(limit)}" for metric, limit in gate.limits.items())
+        sections.append(f'<p class="muted">类别门禁 {scope} · {escape(limits)}</p>')
+        if gate.failures:
+            sections.append(_table(("类别", "指标", "实测", "阈值"), (
+                (f"{row.category_name} ({row.category_id})", GATE_NAMES[row.metric],
+                 _gate_value(row.actual), _gate_value(row.limit))
+                for row in gate.failures
+            )))
+    if gate.slice_gate is not None:
+        images = comparison.dataset.images
+        slice_gate = gate.slice_gate
+        sections.append(_table(("场景门禁", "阈值"), (
+            (name, " · ".join(f"{GATE_NAMES[metric]} ≤ {_gate_value(limit)}" for metric, limit in rules.items()))
+            for name, rules in slice_gate.limits.items()
+        )))
+        if slice_gate.failures:
+            sections.append(_table(("未通过场景", "指标", "实测", "阈值", "复查图片"), (
+                (row.slice_name, GATE_NAMES[row.metric], _gate_value(row.actual), _gate_value(row.limit),
+                 "、".join(images[i].file_name for i in row.evidence_image_ids)) for row in slice_gate.failures
+            )))
+        sections.append(f'<p class="muted">场景门禁文件 SHA-256 · {slice_gate.policy_sha256}</p>')
+    return "".join(sections)
 
 
 def _ap_percent(value: float | None) -> str:
@@ -268,7 +287,7 @@ def render_report(comparison: Comparison, diagnosis: Diagnosis, images_dir: Path
 <title>YOLO 模型回归诊断</title><style>{STYLE}</style></head><body><main>
 <header><h1>YOLO 模型回归诊断</h1>
 <p class="muted">基准模型与候选模型使用同一份标注 · 置信度 ≥ {comparison.confidence:g} · IoU ≥ {comparison.iou:g}</p>
-{_gate_section(gate)}<div class="summary"><div><strong>{len(comparison.dataset.images)}</strong>验证集图片</div>
+{_gate_section(gate, comparison)}<div class="summary"><div><strong>{len(comparison.dataset.images)}</strong>验证集图片</div>
 <div><strong>{misses}</strong>新增漏检</div><div><strong>{added_fp}</strong>新增误检</div>
 <div><strong>{resolved_fp}</strong>消除误检</div><div><strong>{localization}</strong>定位退步</div></div></header>
 <section><h2>类别变化</h2>{classes}

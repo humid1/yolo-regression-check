@@ -85,12 +85,12 @@ python -m yolo_regression --annotations demo/annotations.json --baseline demo/ba
 python -m yolo_regression --annotations demo/annotations.json --baseline demo/baseline.json --candidate demo/candidate-equal-recall.json --gate-class 0 --max-new-misses 0 --output reports/yolo-regression.html --json-output reports/yolo-regression.json
 ```
 
-垫片类别的召回率仍为 75%，但一处新增漏检会使上面的命令失败。把本项目中的 [GitHub Actions 示例](examples/github-actions/yolo-regression.yml) 复制到 `.github/workflows/yolo-regression.yml`，即可试跑同样的检查。PR 检查从目标提交读取基准预测和标注，从检出的合并提交读取候选预测。手动运行时，两次 checkout 都使用所选版本。任务摘要会记录双方版本并列出触发规则的图片，门禁失败时仍会保留 HTML 和 JSON 报告。用于生产时，替换成自己的数据路径和阈值。 [GitHub 任务摘要](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#adding-a-job-summary) · [工作流产物](https://docs.github.com/en/actions/tutorials/store-and-share-data)
+垫片类别的召回率仍为 75%，这条命令会因一处新增漏检而失败。将 [GitHub Actions 示例](examples/github-actions/yolo-regression.yml) 复制到 `.github/workflows/yolo-regression.yml`，可在 CI 中试跑类别和场景检查。PR 检查从目标提交读取基准预测、标注、场景分组和门禁规则，从检出的合并提交读取候选预测。手动运行时，两次 checkout 都使用所选版本。任务摘要记录双方版本、失败规则和受影响图片，并将 HTML 和 JSON 报告保存为工作流产物。用于生产时，替换成自己的数据路径和阈值。[GitHub 任务摘要](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#adding-a-job-summary) · [工作流产物](https://docs.github.com/en/actions/tutorials/store-and-share-data)
 
 | 退出码 | 含义 |
 | --- | --- |
 | `0` | 报告生成成功，已配置的检查通过。 |
-| `1` | 至少一个受检类别的指标超过配置的阈值。 |
+| `1` | 至少一项类别或场景指标超过配置的阈值。 |
 | `2` | 参数、输入或输出有误。 |
 
 ## 可选的本地 Ollama 诊断
@@ -122,7 +122,19 @@ python -m yolo_regression --annotations demo/annotations.json --baseline demo/ba
 
 在这个合成示例中，两个模型整体都检出 6 个目标中的 5 个。夜间组从检出 2/2 降到 1/2，图片 1 出现新增漏检。白天组从 3/4 升到 4/4。每组使用指定的置信度和 IoU，汇总所有类别的非 crowd 目标计算召回率。只有背景或 crowd 标注的组，召回率为 `null`，仍可统计新增误检。
 
-HTML 和 JSON 包含全部分组。在 MCP 中传入 `slices_file`，摘要优先展示召回降幅最大的组，最多 10 组。每组最多列出三张退步样本，JSON 提供图片 ID，HTML 提供文件名。`slice_metrics.covered_images` 是跨组去重后的图片数。发布门禁和可选的 COCO AP 仍按整份验证集计算。
+HTML 和 JSON 包含全部分组。在 MCP 中传入 `slices_file`，摘要优先展示召回降幅最大的组，最多 10 组。每组最多列出三张退步样本，JSON 提供图片 ID，HTML 提供文件名。`slice_metrics.covered_images` 是跨组去重后的图片数。COCO AP 按整份验证集计算。
+
+### 给关键场景设置发布门禁
+
+同时传入 `--slices-file` 和 `--slice-gates-file`。每条规则用 `name` 匹配一个场景分组，并设置 `max_recall_drop_pp`、`max_new_misses`、`max_new_false_positives` 中至少一项。召回降幅以百分点为单位，对应分组须有可计分标注。计数阈值是非负整数。指标等于阈值时通过。场景门禁汇总组内所有类别。[门禁文件示例](demo/slice-gates.json)
+
+```sh
+python -m yolo_regression --annotations demo/annotations.json --baseline demo/baseline.json --candidate demo/candidate-equal-recall.json --gate-class 0 --max-recall-drop-pp 0 --max-new-false-positives 0 --slices-file demo/slices.json --slice-gates-file demo/slice-gates.json --output reports/slice-gate.html --json-output reports/slice-gate.json
+```
+
+示例里的两项类别检查都通过了。夜间组召回下降 50 个百分点，且有 1 处新增漏检，因此命令写出两份报告并返回退出码 `1`。引用未知分组、填写无效规则，或为无可计分标注的组设置召回门禁，都会作为输入错误返回退出码 `2`。
+
+在 MCP 中传入 `slices_file` 和 `slice_gates_file`。JSON 和 MCP 的 `slice_gate` 记录生效阈值、门禁文件摘要和失败指标，每项失败指标最多列出三个相关图片 ID。`gate_failures` 记录类别门禁失败项，`gate_status` 汇总所有配置的门禁。
 
 ## 接入 Claude Code、Codex 或其他 MCP 客户端
 

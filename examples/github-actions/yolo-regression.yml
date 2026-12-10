@@ -40,8 +40,10 @@ jobs:
           --baseline-revision "$BASELINE_REVISION"
           --candidate-revision "$CANDIDATE_REVISION"
           --gate-class 0
-          --max-new-misses 0
+          --max-recall-drop-pp 0
           --max-new-false-positives 0
+          --slices-file baseline-checkout/demo/slices.json
+          --slice-gates-file baseline-checkout/demo/slice-gates.json
           --output reports/yolo-regression.html
           --json-output reports/yolo-regression.json
       - name: Write job summary
@@ -64,12 +66,13 @@ jobs:
               if revision:
                   lines.append(f"- {role.capitalize()} revision {cell(revision)}")
           lines.append('')
-          failures = result['gate_failures']
+          failures = [(f"{row['category_name']} ({row['category_id']})", row)
+                      for row in result['gate_failures']]
+          failures.extend((row['slice_name'], row) for row in (result.get('slice_gate') or {}).get('failures', []))
           if failures:
-              lines.extend(['| Category | Metric | Actual | Limit |', '| --- | --- | ---: | ---: |'])
-              for row in failures[:20]:
-                  name = cell(f"{row['category_name']} ({row['category_id']})")
-                  lines.append(f"| {name} | {cell(row['metric'])} | {row['actual']} | {row['limit']} |")
+              lines.extend(['| Category or scene | Metric | Actual | Limit |', '| --- | --- | ---: | ---: |'])
+              for name, row in failures[:20]:
+                  lines.append(f"| {cell(name)} | {cell(row['metric'])} | {row['actual']} | {row['limit']} |")
 
           rows = [row for row in result['sample_previews']
                   if not failures or row['gate_evidence']]

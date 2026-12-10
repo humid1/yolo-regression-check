@@ -1,10 +1,13 @@
+import io
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import asdict
 from hashlib import sha256
 from pathlib import Path
 
+from yolo_regression.__main__ import main
 from yolo_regression.evaluation import compare
 from yolo_regression.inputs import load_dataset, load_predictions
 from yolo_regression.workflow import ComparisonOptions, run_comparison
@@ -19,6 +22,7 @@ class SliceTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         self.groups = self.root / "groups.json"
+        self.policy = self.root / "policy.json"
         self.html = self.root / "report.html"
         self.summary = self.root / "summary.json"
 
@@ -87,3 +91,86 @@ class SliceTests(unittest.TestCase):
                              "added_fp", "localization_regressions")]
                 self.assertEqual([row.ground_truth, row.baseline_tp, row.candidate_tp, row.new_misses,
                                   row.recovered, row.added_false_positives, row.localization_regressions], expected)
+
+    def test_scene_check_blocks_release_with_steady_per_class_recall(self):
+        command = ["--annotations", str(DEMO / "annotations.json"), "--baseline", str(DEMO / "baseline.json"),
+                   "--candidate", str(DEMO / "candidate-equal-recall.json"), "--gate-class", "0",
+                   "--max-recall-drop-pp", "0", "--max-new-false-positives", "0",
+                   "--slices-file", str(DEMO / "slices.json"), "--slice-gates-file", str(self.policy),
+                   "--output", str(self.html), "--json-output", str(self.summary), "--top", "1"]
+        self.policy.write_bytes((DEMO / "slice-gates.json").read_bytes())
+        errors = io.StringIO()
+        with redirect_stdout(io.StringIO()), redirect_stderr(errors):
+            self.assertEqual(main(command), 1)
+        data = json.loads(self.summary.read_text(encoding="utf-8"))
+        self.assertEqual(data["gate_status"], "failed")
+        self.assertEqual(data["gate_failures"], [])
+        gate = data["slice_gate"]
+        self.assertEqual(gate["policy_sha256"], sha256(self.policy.read_bytes()).hexdigest())
+        self.assertEqual(gate["failures"], [
+            {"slice_name": "lighting/night", "metric": "recall_drop_pp", "actual": 50, "limit": 10,
+             "evidence_image_ids": [1]},
+            {"slice_name": "lighting/night", "metric": "new_misses", "actual": 1, "limit": 0,
+             "evidence_image_ids": [1]},
+        ])
+        self.assertIn("lighting/night", errors.getvalue())
+        html = self.html.read_text(encoding="utf-8")
+        self.assertIn("发布门禁未通过", html)
+        self.assertIn("门禁失败证据", html)
+
+        self.policy.write_text('[{"name":"lighting/night","max_recall_drop_pp":50,"max_new_misses":1}]',
+                               encoding="utf-8")
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(main(command), 0)
+        self.assertEqual(json.loads(self.summary.read_text(encoding="utf-8"))["gate_status"], "passed")
+
+    def test_background_scene_can_gate_false_positives_and_prioritize_its_image(self):
+        raw = json.loads((DEMO / "annotations.json").read_text(encoding="utf-8"))
+        raw["images"].append({"id": "background", "file_name": "background.jpg", "width": 100, "height": 100})
+        annotations = self.root / "annotations.json"
+        annotations.write_text(json.dumps(raw), encoding="utf-8")
+        predictions = json.loads((DEMO / "candidate.json").read_text(encoding="utf-8"))
+        predictions.append({"image_id": "background", "category_id": 0, "score": 0.9, "bbox": [5, 5, 10, 10]})
+        candidate = self.root / "candidate.json"
+        candidate.write_text(json.dumps(predictions), encoding="utf-8")
+        self.groups.write_text('[{"name":"background","image_ids":["background"]}]', encoding="utf-8")
+        self.policy.write_text('[{"name":"background","max_new_false_positives":0}]', encoding="utf-8")
+        options = ComparisonOptions(top=1)
+        run = run_comparison(annotations, DEMO / "baseline.json", candidate, self.html, options=options,
+                             slices_file=self.groups, slice_gates_file=self.policy, json_output=self.summary)
+        self.assertEqual(run.gate.status, "failed")
+        failure = run.gate.slice_gate.failures[0]
+        self.assertEqual((failure.actual, failure.evidence_image_ids), (1, ["background"]))
+        samples = json.loads(self.summary.read_text(encoding="utf-8"))["sample_previews"]
+        self.assertEqual([(row["image_id"], row["gate_evidence"]) for row in samples],
+                         [("background", True), (3, False), (1, False)])
+        self.policy.write_text('[{"name":"background","max_recall_drop_pp":0}]', encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "无可计分标注"):
+            run_comparison(annotations, DEMO / "baseline.json", candidate, self.root / "invalid.html",
+                           options=options, slices_file=self.groups, slice_gates_file=self.policy)
+        self.assertFalse((self.root / "invalid.html").exists())
+
+    def test_scene_policy_errors_are_reported_before_output(self):
+        invalid = ('[]', '[{"name":"missing","max_new_misses":0}]', '[{"name":"lighting/night"}]',
+                   '[{"name":"lighting/night","max_new_miss":0}]',
+                   '[{"name":"lighting/night","max_new_misses":true}]',
+                   '[{"name":"lighting/night","max_new_misses":0.5}]',
+                   '[{"name":"lighting/night","max_recall_drop_pp":101}]',
+                   '[{"name":"lighting/night","max_new_misses":0,"max_new_misses":1}]',
+                   '[{"name":"lighting/night","max_new_misses":0},{"name":"lighting/night","max_new_misses":1}]')
+        for data in invalid:
+            with self.subTest(data=data):
+                self.policy.write_text(data, encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    self.compare(DEMO / "slices.json", slice_gates_file=self.policy, json_output=self.summary)
+                self.assertFalse(self.html.exists())
+                self.assertFalse(self.summary.exists())
+
+        content = (DEMO / "slice-gates.json").read_bytes()
+        self.policy.write_bytes(content)
+        with self.assertRaisesRegex(ValueError, "需要同时指定"):
+            self.compare(None, slice_gates_file=self.policy)
+        with self.assertRaisesRegex(ValueError, "JSON 输出路径"):
+            self.compare(DEMO / "slices.json", slice_gates_file=self.policy, json_output=self.policy)
+        self.assertEqual(self.policy.read_bytes(), content)
+        self.assertFalse(self.html.exists())

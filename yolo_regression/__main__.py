@@ -27,6 +27,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="报告定位退步的最小 IoU 降幅（默认 0.1）")
     parser.add_argument("--coco-metrics", action="store_true", help="额外计算 COCO mAP 和逐类别 AP")
     parser.add_argument("--slices-file", type=Path, help="按场景比较固定阈值指标的图片分组 JSON")
+    parser.add_argument("--slice-gates-file", type=Path, help="各场景的发布门禁阈值 JSON，需同时指定 --slices-file")
     parser.add_argument("--baseline-manifest", type=Path, help="基准运行清单 JSON")
     parser.add_argument("--candidate-manifest", type=Path, help="候选运行清单 JSON")
     parser.add_argument("--baseline-revision", help="记录到报告的基准版本")
@@ -49,7 +50,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         result = run_comparison(annotations, args.baseline, args.candidate, args.output,
                                 options=options, images_dir=args.images_dir, json_output=args.json_output,
-                                sources=sources, slices_file=args.slices_file)
+                                sources=sources, slices_file=args.slices_file, slice_gates_file=args.slice_gates_file)
     except (ValueError, OSError, RuntimeError) as error:
         print(f"诊断失败 — {error}", file=sys.stderr)
         return 2
@@ -57,10 +58,14 @@ def main(argv: list[str] | None = None) -> int:
     print(f"报告已写入 {result.report_path}")
     if args.json_output is not None:
         print(f"JSON 报告已写入 {args.json_output}")
-    if result.gate.failures:
+    if result.gate.status == "failed":
         for failure in result.gate.failures:
             print(f"{failure.category_name}（ID {failure.category_id}） {failure.metric} "
                   f"{failure.actual:g} 超过阈值 {failure.limit:g}", file=sys.stderr)
+        if result.gate.slice_gate is not None:
+            for failure in result.gate.slice_gate.failures:
+                print(f"场景 {failure.slice_name!r} {failure.metric} "
+                      f"{failure.actual:g} 超过阈值 {failure.limit:g}", file=sys.stderr)
         return 1
     return 0
 

@@ -1,6 +1,6 @@
 ---
 name: yolo-regression-check
-description: Compare baseline and candidate YOLO detection predictions on the same labeled validation set, diagnose new misses and false positives, and check per-class release limits. Use when reviewing a YOLO version or investigating a detection regression with Ultralytics or COCO annotations.
+description: Compare baseline and candidate YOLO detection predictions on the same labeled validation set, diagnose new misses and false positives, and check release limits by class or scene. Use when reviewing a YOLO version or investigating a detection regression with Ultralytics or COCO annotations.
 ---
 
 # YOLO Regression Check
@@ -11,6 +11,7 @@ description: Compare baseline and candidate YOLO detection predictions on the sa
 - Use the user's confidence and IoU thresholds when specified. The defaults are 0.3 confidence and 0.5 IoU. Configure only the limits requested. Use percentage points for `max_recall_drop_pp` and counts for `max_new_misses` and `max_new_false_positives`. Pass annotation category IDs in `gate_class_ids` when the checks are scoped to particular classes.
 - For COCO AP, use `coco_metrics: true` in MCP or `--coco-metrics` in the CLI. The optional `metrics` extra computes AP from full prediction exports. Report AP changes alongside the fixed-threshold gate result and use `delta_pp` for candidate-minus-baseline changes.
 - For scene comparisons, pass the user’s group JSON as `slices_file` in MCP or `--slices-file` in the CLI. Cite the group’s image and ground-truth counts with its recall change. Use `evidence_image_ids` to locate examples. Groups may overlap.
+- For scene release checks, also pass the policy JSON as `slice_gates_file` in MCP or `--slice-gates-file` in the CLI. Read `slice_gate.failures` for the failed scene, observed value, limit, and contributing image IDs. The overall `gate_status` covers both class and scene checks.
 - When MCP is unavailable, run the installed CLI or run it from this repository. Use `--yolo-data data.yaml` for native labels or `--annotations annotations.json` for COCO and choose a fresh report path. Use `--max-recall-drop-pp`, `--max-new-misses`, and `--max-new-false-positives` for the corresponding limits. Repeat `--gate-class` for each selected category ID and use `--json-output` when a machine-readable report is requested.
 
 ```sh
