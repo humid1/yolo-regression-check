@@ -3,7 +3,7 @@ from pathlib import Path
 
 from .coco_metrics import CocoMetrics
 from .diagnostics import Diagnosis, Finding
-from .evaluation import Comparison
+from .evaluation import Comparison, ConfidenceSweep
 from .gates import GateFailure, GateResult, GateStatus, Metric, SliceGateResult, ranked_samples
 from .inputs import Box, Id
 from .manifest import Provenance
@@ -76,6 +76,7 @@ class ComparisonSummary:
     coco_metrics: CocoMetrics | None
     slice_metrics: SliceReport | None = None
     slice_gate: SliceGateResult | None = None
+    confidence_sweep: ConfidenceSweep | None = None
 
 
 def build_summary(comparison: Comparison, diagnosis: Diagnosis, gate: GateResult, report_path: Path,
@@ -130,4 +131,5 @@ def build_summary(comparison: Comparison, diagnosis: Diagnosis, gate: GateResult
         slice_metrics=replace(slice_metrics, slices=slice_metrics.slices[:slice_limit])
         if slice_metrics is not None and slice_limit is not None else slice_metrics,
         slice_gate=gate.slice_gate,
+        confidence_sweep=comparison.confidence_sweep,
     )

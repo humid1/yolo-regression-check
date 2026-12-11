@@ -50,6 +50,7 @@ class McpIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(summary["coco_metrics"])
                 self.assertIsNone(summary["slice_metrics"])
                 self.assertIsNone(summary["slice_gate"])
+                self.assertIsNone(summary["confidence_sweep"])
                 self.assertEqual(len(summary["findings"]), 2)
 
                 report = Path(summary["report_path"])
@@ -59,6 +60,14 @@ class McpIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 repeated = await session.call_tool(tool_name, {**args, "output_html": str(report)})
                 self.assertTrue(repeated.isError, repeated.content)
                 self.assertEqual(report.read_bytes(), original)
+
+                sweep = await session.call_tool(tool_name, {**args, "sweep_confidences": [0.2, 0.9]})
+                self.assertFalse(sweep.isError, sweep.content)
+                thresholds = sweep.structuredContent["confidence_sweep"]["points"]
+                self.assertEqual([point["confidence"] for point in thresholds], [0.2, 0.3, 0.9])
+                self.assertEqual(thresholds[0]["restored_new_misses"], 1)
+                self.assertEqual(thresholds[-1]["candidate"]["fp"], 0)
+                self.assertEqual(sweep.structuredContent["gate_failures"], summary["gate_failures"])
 
                 groups = [{"name": f"scene-{n:02}", "image_ids": [1, 3]} for n in range(12)]
                 (workspace / "groups.json").write_text(json.dumps(groups), encoding="utf-8")

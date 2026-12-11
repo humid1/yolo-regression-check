@@ -23,10 +23,13 @@ class ComparisonOptions:
     ollama_model: str | None = None
     min_localization_drop: float = DEFAULT_LOCALIZATION_DROP
     coco_metrics: bool = False
+    sweep_confidences: tuple[float, ...] = ()
 
     def __post_init__(self):
         if not 0 <= self.confidence <= 1:
             raise ValueError("--confidence 应在 0 到 1 之间")
+        if any(not 0 <= value <= 1 for value in self.sweep_confidences):
+            raise ValueError("--sweep-confidence 应在 0 到 1 之间")
         if not 0 < self.iou <= 1:
             raise ValueError("--iou 应大于 0 且小于或等于 1")
         if self.top < 0:
@@ -100,7 +103,7 @@ def run_comparison(annotations: Path | YoloInput, baseline: Path, candidate: Pat
     provenance = verify_sources(dataset, annotation.sha256, baseline_sha256, candidate_sha256, sources,
                                 annotation_format=annotation.format)
     comparison = compare(dataset, baseline_predictions, candidate_predictions, options.confidence, options.iou,
-                         options.min_localization_drop)
+                         options.min_localization_drop, sweep_confidences=options.sweep_confidences)
     gate = evaluate_gate(comparison, options.gate)
     slices = None
     if slices_file is not None:

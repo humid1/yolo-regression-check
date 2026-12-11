@@ -17,6 +17,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json-output", type=Path, help="可选的结构化 JSON 报告输出路径")
     parser.add_argument("--images-dir", type=Path, help="可选样本图目录，按标注 file_name 查找")
     parser.add_argument("--confidence", type=float, default=ComparisonOptions.confidence, help="最低预测置信度（默认 0.3）")
+    parser.add_argument("--sweep-confidence", type=float, action="append", default=[],
+                        help="额外比较一个置信度阈值，可重复指定")
     parser.add_argument("--iou", type=float, default=ComparisonOptions.iou, help="匹配所需的最小 IoU（默认 0.5）")
     parser.add_argument("--top", type=int, default=ComparisonOptions.top, help="报告中的最多样本数（默认 20）")
     parser.add_argument("--max-recall-drop-pp", type=float, help="类别召回率允许下降的百分点数，用于 CI")
@@ -41,7 +43,8 @@ def main(argv: list[str] | None = None) -> int:
                           args.max_new_false_positives, tuple(args.gate_class))
         options = ComparisonOptions(confidence=args.confidence, iou=args.iou, top=args.top,
                                     gate=gate, ollama_model=args.ollama_model,
-                                    min_localization_drop=args.min_localization_drop, coco_metrics=args.coco_metrics)
+                                    min_localization_drop=args.min_localization_drop, coco_metrics=args.coco_metrics,
+                                    sweep_confidences=tuple(args.sweep_confidence))
         sources = Sources(args.baseline_manifest, args.candidate_manifest,
                           args.baseline_revision, args.candidate_revision)
     except ValueError as error:

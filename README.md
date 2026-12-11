@@ -112,6 +112,18 @@ The evaluator uses all boxes in each prediction export, ranks them by confidence
 
 The JSON `coco_metrics` section records the backend version and baseline and candidate AP on a 0–1 scale. `delta_pp` is candidate minus baseline in percentage points.
 
+## Compare confidence thresholds
+
+Repeat `--sweep-confidence` to compare the same two prediction exports at several score cutoffs, holding IoU fixed. The report includes the operating cutoff from `--confidence` and combines counts across classes. Use exports with confidence cutoffs at or below the lowest threshold you want to test.
+
+```sh
+python -m yolo_regression --annotations demo/annotations.json --baseline demo/baseline.json --candidate demo/candidate.json --confidence 0.3 --sweep-confidence 0.2 --sweep-confidence 0.9 --output reports/confidence-sweep.html --json-output reports/confidence-sweep.json
+```
+
+At 0.30, the candidate detects 4 of 6 objects with one false positive. At 0.20, it detects 5 of 6 with one false positive, recovering one of the two objects newly missed at 0.30. At 0.90, it detects 2 of 6 with zero false positives.
+
+The JSON `confidence_sweep` lists TP, FP, FN, precision, recall, and F1 for both models at each threshold. Precision is `null` if there are no scored predictions. `restored_new_misses` counts objects matched by the baseline and newly missed by the candidate at the operating cutoff that the candidate matches at the listed threshold. For MCP, pass `sweep_confidences` as a list of numbers between 0 and 1. Release checks use the operating cutoff.
+
 ## Compare cameras, lighting, or other image groups
 
 Pass a JSON array of named groups with `--slices-file`. Each entry contains a unique `name` and an `image_ids` array, for example `{"name": "lighting/night", "image_ids": [1, 3]}`. Use the exact image IDs and types from the validation set. An image may belong to multiple groups or to none. [Example group file](demo/slices.json)

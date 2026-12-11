@@ -213,7 +213,7 @@ def _gate_section(gate: GateResult, comparison: Comparison) -> str:
     return "".join(sections)
 
 
-def _ap_percent(value: float | None) -> str:
+def _percent(value: float | None) -> str:
     return "—" if value is None else f"{value:.2%}"
 
 
@@ -225,16 +225,16 @@ def _coco_section(metrics: CocoMetrics | None) -> str:
     if metrics is None:
         return ""
     aggregate = _table(("指标", "基准", "候选", "变化（百分点）"), (
-        (title, _ap_percent(change.baseline), _ap_percent(change.candidate), _ap_delta(change))
+        (title, _percent(change.baseline), _percent(change.candidate), _ap_delta(change))
         for title, change in (("mAP50–95", metrics.map50_95), ("mAP50", metrics.map50), ("mAP75", metrics.map75),
                               ("小目标 mAP", metrics.map_small), ("中目标 mAP", metrics.map_medium),
                               ("大目标 mAP", metrics.map_large))
     ))
     classes = _table(("类别", "AP50–95", "AP50–95 变化（百分点）", "AP50", "AP75"), (
         (f"{row.name} ({row.category_id})",
-         f"{_ap_percent(row.ap50_95.baseline)} → {_ap_percent(row.ap50_95.candidate)}", _ap_delta(row.ap50_95),
-         f"{_ap_percent(row.ap50.baseline)} → {_ap_percent(row.ap50.candidate)}",
-         f"{_ap_percent(row.ap75.baseline)} → {_ap_percent(row.ap75.candidate)}") for row in metrics.classes
+         f"{_percent(row.ap50_95.baseline)} → {_percent(row.ap50_95.candidate)}", _ap_delta(row.ap50_95),
+         f"{_percent(row.ap50.baseline)} → {_percent(row.ap50.candidate)}",
+         f"{_percent(row.ap75.baseline)} → {_percent(row.ap75.candidate)}") for row in metrics.classes
     ))
     backend = escape(f"{metrics.backend} {metrics.backend_version}")
     return (f'<section><h2>COCO 边界框指标</h2><p class="muted">使用两份完整预测导出，按置信度排序，'
@@ -257,6 +257,26 @@ def _slice_section(metrics: SliceReport | None, comparison: Comparison) -> str:
     return (f'<section><h2>场景分组</h2><p>共 {metrics.total_slices} 组，覆盖 {metrics.covered_images} / '
             f'{len(images)} 张验证图片。各组可重叠，按相同置信度和 IoU 阈值独立统计。</p>{table}'
             f'<p class="muted">分组文件 SHA-256 · {metrics.definition_sha256}</p></section>')
+
+
+def _confidence_section(comparison: Comparison) -> str:
+    sweep = comparison.confidence_sweep
+    if sweep is None:
+        return ""
+    rows = []
+    for point in sweep.points:
+        threshold = str(point.confidence)
+        if point.confidence == comparison.confidence:
+            threshold += "（工作阈值）"
+        baseline, candidate = point.baseline, point.candidate
+        rows.append((threshold, f"{_percent(baseline.precision)} → {_percent(candidate.precision)}",
+                     f"{_percent(baseline.recall)} → {_percent(candidate.recall)}",
+                     f"{_percent(baseline.f1)} → {_percent(candidate.f1)}",
+                     f"{baseline.fp} → {candidate.fp}", point.restored_new_misses))
+    table = _table(("置信度 ≥", "精确率", "召回率", "F1", "误检框数", "补回当前新增漏检"), rows)
+    return (f'<section><h2>置信度阈值对照</h2><p>汇总 {sweep.ground_truth} 个可计分标注。'
+            f'指标顺序为基准 → 候选。最后一列统计候选模型在该阈值下补回了多少工作阈值处的新增漏检。</p>'
+            f'{table}</section>')
 
 
 def render_report(comparison: Comparison, diagnosis: Diagnosis, images_dir: Path | None, top: int,
@@ -295,6 +315,7 @@ def render_report(comparison: Comparison, diagnosis: Diagnosis, images_dir: Path
 两版都检出时，IoU 降幅达到 {comparison.min_localization_drop:g} 的框计为定位退步。</p></section>
 {_coco_section(coco_metrics)}
 {_slice_section(slice_metrics, comparison)}
+{_confidence_section(comparison)}
 <section><h2>漏检诊断</h2><p>{escape(diagnosis.message)}</p>{findings}</section>
 <section><h2>样本复查</h2><p>{sample_summary}</p>
 <div class="legend"><span class="label">标注</span><span class="missed">新增漏检</span>

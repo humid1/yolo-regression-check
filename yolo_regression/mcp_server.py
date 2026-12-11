@@ -65,6 +65,7 @@ def create_server(workspace: Path):
         coco_metrics: bool = False,
         slices_file: str | None = None,
         slice_gates_file: str | None = None,
+        sweep_confidences: list[float] | None = None,
     ) -> ComparisonSummary:
         """Compare two prediction JSON arrays on the same set of detection annotations.
 
@@ -79,6 +80,8 @@ def create_server(workspace: Path):
         Provide both run manifests to check processed image IDs, categories and file hashes.
         Revisions are optional provenance labels. min_localization_drop is an absolute IoU difference.
         Set coco_metrics to compute optional COCO AP from the full prediction exports.
+        Pass sweep_confidences for extra score cutoffs in [0, 1]. The confidence_sweep
+        includes the operating cutoff and reports precision, recall, F1 and restored new misses.
         Pass slices_file for fixed-threshold comparisons of named image groups. The summary
         includes up to ten groups with the largest recall drops first and three evidence IDs per group.
         With slices_file, pass slice_gates_file for per-group release limits. The slice_gate
@@ -120,7 +123,8 @@ def create_server(workspace: Path):
 
         gate = GatePolicy(max_recall_drop_pp, max_new_misses, max_new_false_positives, tuple(gate_class_ids or ()))
         options = ComparisonOptions(confidence=confidence, iou=iou, top=top, gate=gate,
-                                    min_localization_drop=min_localization_drop, coco_metrics=coco_metrics)
+                                    min_localization_drop=min_localization_drop, coco_metrics=coco_metrics,
+                                    sweep_confidences=tuple(sweep_confidences or ()))
         result = run_comparison(annotation_file, baseline_file, candidate_file, output,
                                 options=options, images_dir=images, overwrite=False, sources=sources, slices_file=slices,
                                 slice_gates_file=slice_gates)

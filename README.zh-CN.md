@@ -112,6 +112,18 @@ python -m yolo_regression --annotations demo/annotations.json --baseline demo/ba
 
 JSON 的 `coco_metrics` 节点记录评估后端版本和两版 AP。AP 使用 0 到 1 的刻度，`delta_pp` 是候选减去基准的百分点数。
 
+## 对比不同置信度阈值
+
+重复传入 `--sweep-confidence`，可用同两份预测文件对比不同置信度阈值，评估 IoU 固定。报告包括 `--confidence` 指定的工作阈值，并汇总所有类别的计数。导出预测时，置信度下限应小于或等于要测试的最低阈值。
+
+```sh
+python -m yolo_regression --annotations demo/annotations.json --baseline demo/baseline.json --candidate demo/candidate.json --confidence 0.3 --sweep-confidence 0.2 --sweep-confidence 0.9 --output reports/confidence-sweep.html --json-output reports/confidence-sweep.json
+```
+
+在 0.30 阈值下，候选模型检出 6 个目标中的 4 个，有 1 个误检框。阈值降到 0.20 后检出 5 个目标，有 1 个误检框，补回了 0.30 阈值下两处新增漏检中的一处。阈值升到 0.90 后检出 2 个目标，误检框数为 0。
+
+JSON 的 `confidence_sweep` 按阈值列出两版的 TP、FP、FN、精确率、召回率和 F1。一个阈值下没有可计分的预测时，精确率为 `null`。`restored_new_misses` 统计在工作阈值下基准检出、候选漏检，且候选能在该行阈值下检出的目标。在 MCP 中，给 `sweep_confidences` 传入一个由 0 到 1 之间的数值组成的数组。发布门禁按工作阈值计算。
+
 ## 按相机、光照或其他场景分组比较
 
 通过 `--slices-file` 传入 JSON 数组。每个分组有唯一的 `name` 和一组 `image_ids`，例如 `{"name": "lighting/night", "image_ids": [1, 3]}`。图片 ID 的值和类型须与验证集一致。一张图可以属于多个分组，也可以不分组。[示例分组文件](demo/slices.json)

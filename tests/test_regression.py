@@ -62,6 +62,33 @@ class RegressionTests(unittest.TestCase):
         self.assertEqual(result.images[0].false_positives.added, (current,))
         self.assertEqual(result.images[0].false_positives.resolved, (previous,))
 
+    def test_sweep_matches_independent_runs_with_tied_scores_and_crowds(self):
+        image = Image(1, "sample.jpg", 100, 100)
+        truth = (5.0, 5.0, 10.0, 10.0)
+        crowd = (40.0, 40.0, 20.0, 20.0)
+        dataset = Dataset({1: image}, {0: "item"}, [Label(0, 1, 0, truth, False), Label(1, 1, 0, crowd, True)])
+        baseline = [Detection(1, 0, truth, 0.9)]
+        candidate = [
+            Detection(1, 0, (42.0, 42.0, 7.0, 7.0), 0.7),
+            Detection(1, 0, (6.0, 5.0, 10.0, 10.0), 0.4),
+            Detection(1, 0, truth, 0.4),
+            Detection(1, 0, (80.0, 80.0, 10.0, 10.0), 0),
+        ]
+        run = compare(dataset, baseline, candidate, 0.5, 0.5, sweep_confidences=(0, 0.4, 0.4, 1))
+        self.assertEqual(run.candidate, compare(dataset, baseline, candidate, 0.5, 0.5).candidate)
+        self.assertEqual(run.confidence_sweep.ground_truth, 1)
+        points = run.confidence_sweep.points
+        self.assertEqual([point.confidence for point in points], [0, 0.4, 0.5, 1])
+        self.assertEqual([point.restored_new_misses for point in points], [1, 1, 0, 0])
+        self.assertIsNone(points[-1].candidate.precision)
+        self.assertEqual(points[-1].candidate.f1, 0)
+        for point in points:
+            direct = compare(dataset, baseline, candidate, point.confidence, 0.5)
+            for metrics, evaluation in ((point.baseline, direct.baseline), (point.candidate, direct.candidate)):
+                tp = len(evaluation.matches)
+                fp = sum(len(boxes) for boxes in evaluation.false_positives.values())
+                self.assertEqual((metrics.tp, metrics.fp, metrics.fn), (tp, fp, 1 - tp))
+
     def test_false_positive_matching_reassigns_a_pair_to_preserve_both_matches(self):
         image = Image(1, "sample.jpg", 100, 100)
         truth = (70.0, 70.0, 10.0, 10.0)
@@ -77,17 +104,26 @@ class RegressionTests(unittest.TestCase):
     def test_ci_writes_report_even_if_recall_gate_fails(self):
         with tempfile.TemporaryDirectory(dir=PROJECT) as directory:
             path = Path(directory) / "report.html"
+            summary = Path(directory) / "report.json"
             args = ["--annotations", str(DEMO / "annotations.json"), "--baseline", str(DEMO / "baseline.json"),
                     "--candidate", str(DEMO / "candidate.json"), "--output", str(path)]
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(main([*args, "--max-recall-drop-pp", "5"]), 1)
                 failed = path.read_text(encoding="utf-8")
+                self.assertEqual(main([*args, "--max-recall-drop-pp", "5", "--sweep-confidence", "0.2",
+                                       "--json-output", str(summary)]), 1)
+                swept = path.read_text(encoding="utf-8")
+                data = json.loads(summary.read_text(encoding="utf-8"))
                 self.assertEqual(main([*args, "--max-recall-drop-pp", "25"]), 0)
                 passed = path.read_text(encoding="utf-8")
             self.assertIn("未通过", failed)
             self.assertIn("75.0% → 50.0%", failed)
             self.assertIn('class="box weak"', failed)
             self.assertIn("通过。", passed)
+            self.assertIn("0.3（工作阈值）", swept)
+            self.assertIn("置信度阈值对照", swept)
+            self.assertEqual(data["gate_failures"][0]["actual"], 25)
+            self.assertEqual(data["confidence_sweep"]["points"][0]["restored_new_misses"], 1)
 
     def test_new_miss_gate_blocks_equal_recall_and_preserves_both_reports(self):
         with tempfile.TemporaryDirectory(dir=PROJECT) as directory:

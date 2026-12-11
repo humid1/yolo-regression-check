@@ -1,3 +1,4 @@
+from bisect import bisect_left
 from collections import Counter, defaultdict, deque
 from dataclasses import dataclass
 from math import isclose
@@ -11,6 +12,40 @@ DEFAULT_LOCALIZATION_DROP = 0.1
 class Evaluation:
     matches: dict[int, Detection]
     false_positives: dict[Id, list[Detection]]
+
+    def at_confidence(self, confidence: float) -> "Evaluation":
+        # Removing lower-scoring detections preserves the earlier greedy matches.
+        matches = {index: box for index, box in self.matches.items() if box.score >= confidence}
+        false_positives = {}
+        for image_id, boxes in self.false_positives.items():
+            kept = [box for box in boxes if box.score >= confidence]
+            if kept:
+                false_positives[image_id] = kept
+        return Evaluation(matches, false_positives)
+
+
+@dataclass(frozen=True)
+class DetectionMetrics:
+    tp: int
+    fp: int
+    fn: int
+    precision: float | None
+    recall: float | None
+    f1: float | None
+
+
+@dataclass(frozen=True)
+class ConfidencePoint:
+    confidence: float
+    baseline: DetectionMetrics
+    candidate: DetectionMetrics
+    restored_new_misses: int
+
+
+@dataclass(frozen=True)
+class ConfidenceSweep:
+    ground_truth: int
+    points: list[ConfidencePoint]
 
 
 @dataclass(frozen=True)
@@ -77,6 +112,7 @@ class Comparison:
     confidence: float
     iou: float
     min_localization_drop: float
+    confidence_sweep: ConfidenceSweep | None = None
 
 
 def overlap(prediction: Box, label: Box, crowd: bool = False) -> float:
@@ -111,6 +147,31 @@ def _evaluate(labels_by_group, predictions, confidence, iou) -> Evaluation:
         elif not any(label.crowd and overlap(prediction.box, label.box, crowd=True) >= iou for label in labels):
             false_positives[prediction.image_id].append(prediction)
     return Evaluation(matches, dict(false_positives))
+
+
+def _confidence_sweep(before: Evaluation, after: Evaluation, thresholds: list[float],
+                      ground_truth: int, new_miss_ids: set[int]) -> ConfidenceSweep:
+    def scores(evaluation: Evaluation) -> tuple[list[float], list[float]]:
+        return (sorted(box.score for box in evaluation.matches.values()),
+                sorted(box.score for boxes in evaluation.false_positives.values() for box in boxes))
+
+    def count_at_threshold(values: list[float], threshold: float) -> int:
+        return len(values) - bisect_left(values, threshold)
+
+    def metrics(values: tuple[list[float], list[float]], threshold: float) -> DetectionMetrics:
+        tp, fp = (count_at_threshold(series, threshold) for series in values)
+        predicted = tp + fp
+        return DetectionMetrics(tp, fp, ground_truth - tp,
+                                tp / predicted if predicted else None,
+                                tp / ground_truth if ground_truth else None,
+                                2 * tp / (predicted + ground_truth) if predicted + ground_truth else None)
+
+    baseline_scores, candidate_scores = scores(before), scores(after)
+    restored_scores = sorted(after.matches[index].score for index in new_miss_ids if index in after.matches)
+    return ConfidenceSweep(ground_truth, [
+        ConfidencePoint(threshold, metrics(baseline_scores, threshold), metrics(candidate_scores, threshold),
+                        count_at_threshold(restored_scores, threshold)) for threshold in thresholds
+    ])
 
 
 def _pair_false_positives(baseline: list[Detection], candidate: list[Detection],
@@ -161,7 +222,8 @@ def _pair_false_positives(baseline: list[Detection], candidate: list[Detection],
 
 
 def compare(dataset: Dataset, baseline: list[Detection], candidate: list[Detection],
-            confidence: float, iou: float, min_localization_drop: float = DEFAULT_LOCALIZATION_DROP) -> Comparison:
+            confidence: float, iou: float, min_localization_drop: float = DEFAULT_LOCALIZATION_DROP,
+            *, sweep_confidences: tuple[float, ...] = ()) -> Comparison:
     labels_by_group = defaultdict(list)
     labels_by_image = defaultdict(list)
     for label in dataset.labels:
@@ -169,11 +231,18 @@ def compare(dataset: Dataset, baseline: list[Detection], candidate: list[Detecti
         if not label.crowd:
             labels_by_image[label.image_id].append(label)
 
-    before = _evaluate(labels_by_group, baseline, confidence, iou)
-    after = _evaluate(labels_by_group, candidate, confidence, iou)
+    thresholds = sorted({confidence, *sweep_confidences})
+    lowest = thresholds[0]
+    all_before = _evaluate(labels_by_group, baseline, lowest, iou)
+    all_after = _evaluate(labels_by_group, candidate, lowest, iou)
+    before = all_before.at_confidence(confidence) if lowest < confidence else all_before
+    after = all_after.at_confidence(confidence) if lowest < confidence else all_after
     new_miss_ids = before.matches.keys() - after.matches.keys()
     recovered_ids = after.matches.keys() - before.matches.keys()
     total = Counter(label.category_id for label in dataset.labels if not label.crowd)
+    sweep = None
+    if sweep_confidences:
+        sweep = _confidence_sweep(all_before, all_after, thresholds, sum(total.values()), new_miss_ids)
     before_tp = Counter(item.category_id for item in before.matches.values())
     after_tp = Counter(item.category_id for item in after.matches.values())
     before_fp = Counter(item.category_id for group in before.false_positives.values() for item in group)
@@ -221,4 +290,4 @@ def compare(dataset: Dataset, baseline: list[Detection], candidate: list[Detecti
     for detection in candidate:
         candidate_by_image[detection.image_id].append(detection)
     return Comparison(dataset, before, after, classes, images, dict(labels_by_image),
-                      dict(candidate_by_image), confidence, iou, min_localization_drop)
+                      dict(candidate_by_image), confidence, iou, min_localization_drop, sweep)
